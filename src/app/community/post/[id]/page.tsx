@@ -6,20 +6,27 @@ import type { CommunityPost } from '@/types';
 import CommunityPostDetailView from './CommunityPostDetailView';
 import {
   getCommunityCommentThreads,
+  getCommunityFeed,
   getCommunityPostById,
   type CommunityCommentThread,
 } from '@/lib/community-api';
+import { COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS } from '@/lib/community-link-policy';
 import {
   buildCommunityPostDiscussionJsonLd,
   buildCommunityPostSeoDescription,
+  buildCommunityPostSeoKeywords,
   buildCommunityPostSeoTitle,
   getCommunityAuthorProfileUrl,
   getCommunityPostPublishedTimes,
   getCommunityPostShareImage,
+  serializeCommunityPostJsonLd,
 } from '@/lib/community-seo';
 import { absoluteUrl, sanitizeSeoText } from '@/lib/seo';
 import { decodeRouteSegment, isCommunityPostId } from '@/lib/route-identifier';
 import { getPublicSiteConfig } from '@/lib/site-config';
+import { buildRenderedMarkdownDocument } from '@/lib/utils';
+
+export const revalidate = 120;
 
 const getPostById = cache(async (id: string): Promise<CommunityPost | null> => {
   return getCommunityPostById(id);
@@ -51,6 +58,7 @@ export async function generateMetadata({
   const canonicalPath = `/community/post/${encodeURIComponent(postId)}`;
   const title = buildCommunityPostSeoTitle(post, siteName);
   const description = buildCommunityPostSeoDescription(post);
+  const keywords = buildCommunityPostSeoKeywords(post, siteName);
   const image = getCommunityPostShareImage(post, String(config?.basic?.share_image || '').trim());
   // 公告类帖子标题高度雷同，article:published_time 是搜索引擎区分它们的主要依据。
   const postTimes = getCommunityPostPublishedTimes(post);
@@ -59,6 +67,7 @@ export async function generateMetadata({
   return {
     title: { absolute: title },
     description,
+    keywords,
     robots: {
       index: true,
       follow: true,
@@ -112,7 +121,12 @@ export default async function CommunityPostPage({
   const { id } = await params;
   const postId = resolvePostId(id);
 
-  const [config, post] = await Promise.all([getPublicSiteConfig(300), getPostById(postId)]);
+  const [config, post, apiComments, latestFeed] = await Promise.all([
+    getPublicSiteConfig(300),
+    getPostById(postId),
+    getCommunityCommentThreads(postId, 30),
+    getCommunityFeed('latest', { page: 1, pageSize: 8 }).catch(() => null),
+  ]);
 
   // getCommunityPostById 只在后端明确 404 时返回 null，5xx / 超时等故障已抛错
   // （走 error.tsx / 500），因此这里的 null 可以安全地当作「帖子不存在」。
@@ -120,12 +134,56 @@ export default async function CommunityPostPage({
     notFound();
   }
 
-  const apiComments = await getCommunityCommentThreads(post.id, 30);
-
   const siteName = String(config?.basic?.site_name || 'APKScc').trim();
   const canonicalPath = `/community/post/${encodeURIComponent(postId)}`;
   const canonicalUrl = absoluteUrl(canonicalPath);
   const communityPost = post as CommunityPost;
+  const initialRenderedContent = buildRenderedMarkdownDocument(communityPost.content, {
+    preset: 'detail',
+    blockedLinkHosts: COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS,
+    injectHeadingAnchors: true,
+    renderFirstHeadingMatchingTextAsPlainBlock: communityPost.title || communityPost.summary,
+    hiddenHeadingTexts: ['Excerpt'],
+    demoteLevelOneHeadings: true,
+  });
+
+  const currentTopicIds = new Set((communityPost.topicIds || []).filter(Boolean));
+  const currentTopicNames = new Set((communityPost.topicNames || []).filter(Boolean));
+  const relatedPosts: CommunityPost[] = (latestFeed?.list || [])
+    .filter((item) => item.id && item.id !== postId && item.id !== communityPost.id)
+    .sort((a, b) => {
+      const aMatch =
+        (a.topicIds || []).some((topicId) => currentTopicIds.has(topicId)) ||
+        (a.topicNames || []).some((topicName) => currentTopicNames.has(topicName))
+          ? 1
+          : 0;
+      const bMatch =
+        (b.topicIds || []).some((topicId) => currentTopicIds.has(topicId)) ||
+        (b.topicNames || []).some((topicName) => currentTopicNames.has(topicName))
+          ? 1
+          : 0;
+      return bMatch - aMatch;
+    })
+    .slice(0, 5)
+    .map((item) => ({
+      id: item.id,
+      user: {
+        name: item.user?.name || '匿名用户',
+        avatarUrl: item.user?.avatarUrl || '/favicon.ico',
+      },
+      timestamp: item.timestamp,
+      rawTimestamp: item.rawTimestamp,
+      title: item.title,
+      summary: item.summary,
+      content: '',
+      commentsCount: item.commentsCount,
+      likesCount: item.likesCount,
+      viewsCount: item.viewsCount,
+      topicNames: item.topicNames,
+      topicLinks: item.topicLinks,
+      category: item.category,
+    }));
+
   const discussionJsonLd = buildCommunityPostDiscussionJsonLd({
     post: communityPost,
     comments: apiComments as CommunityCommentThread[],
@@ -136,10 +194,12 @@ export default async function CommunityPostPage({
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(discussionJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeCommunityPostJsonLd(discussionJsonLd) }} />
       <CommunityPostDetailView
-        post={post as CommunityPost}
+        post={communityPost}
         initialComments={apiComments as CommunityCommentThread[]}
+        initialRenderedContent={initialRenderedContent}
+        relatedPosts={relatedPosts}
       />
     </>
   );

@@ -2,45 +2,54 @@ import type { Metadata } from 'next';
 
 import CommunityTopicsPageView from './CommunityTopicsPageView';
 import { getCommunityTopics, type CommunityTopicItem } from '@/lib/community-api';
-import { absoluteUrl, clampSeoDescription } from '@/lib/seo';
+import { isNoiseCommunityTopic } from '@/lib/community-ranking';
+import {
+  buildCommunityTopicsJsonLdGraph,
+  buildCommunityTopicsMetadata,
+  clampTopicPage,
+  normalizeTopicSort,
+  normalizeTopicTab,
+  normalizeTopicTypeFilter,
+  resolveCommunityTopicsCanonicalPath,
+  serializeTopicsJsonLd,
+  TOPICS_LIST_PAGE_SIZE,
+  TOPICS_OVERVIEW_HOT_SIZE,
+  TOPICS_OVERVIEW_NEW_SIZE,
+  type TopicPageResult,
+  type TopicSection,
+} from '@/lib/community-topics-page';
 import { getPublicSiteConfig } from '@/lib/site-config';
-
-const TOPIC_PAGE_SIZE = 16;
-const TOPICS_PAGE_DESCRIPTION =
-  '浏览 APKScc 社区话题专题，查看热门话题、官方话题、最新话题、安卓游戏讨论专题、攻略交流专题和玩家反馈专题。';
-
-type TopicSort = 'hot' | 'new';
 
 type TopicPageSearchParams = {
   q?: string;
   sort?: string;
+  tab?: string;
+  type?: string;
   page?: string;
   hotPage?: string;
   officialPage?: string;
   newPage?: string;
 };
 
-function clampPage(input?: string): number {
-  return Math.max(1, Number(input || 1) || 1);
-}
+const EMPTY_RESULT: TopicPageResult = {
+  list: [],
+  total: 0,
+  page: 1,
+  pageSize: TOPICS_LIST_PAGE_SIZE,
+};
 
-function normalizeSort(input?: string): TopicSort {
-  return input === 'new' ? 'new' : 'hot';
-}
-
-function clampText(input?: string | null, max = 140): string {
-  const text = clampSeoDescription(input || '', max);
-  return text || '';
-}
-
-function topicHref(topic: CommunityTopicItem): string {
-  const target = String(topic.slug || topic._id || '').trim();
-  return target ? `/community/topic/${encodeURIComponent(target)}` : '/community/topics';
-}
-
-function topicImage(topic: CommunityTopicItem): string | undefined {
-  const image = String(topic.icon || topic.app_info?.icon || topic.cover || '').trim();
-  return image || undefined;
+function buildCleanQuickLinks(topics: CommunityTopicItem[]): CommunityTopicItem[] {
+  const seen = new Set<string>();
+  const result: CommunityTopicItem[] = [];
+  for (const topic of topics) {
+    if (isNoiseCommunityTopic(topic)) continue;
+    const id = String(topic._id || topic.slug || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(topic);
+    if (result.length >= 5) break;
+  }
+  return result;
 }
 
 export async function generateMetadata({
@@ -49,53 +58,30 @@ export async function generateMetadata({
   searchParams: Promise<TopicPageSearchParams>;
 }): Promise<Metadata> {
   const [config, params] = await Promise.all([getPublicSiteConfig(300), searchParams]);
-  const siteName = String(config?.basic?.site_name || 'APKScc').trim();
-  const keyword = String(params?.q || '').trim();
-  const title = keyword
-    ? `${siteName} 社区话题搜索 - ${keyword}`
-    : `${siteName} 社区话题 - 热门专题与玩家讨论`;
-  const description = keyword
-    ? `搜索 ${keyword} 相关社区话题，查看安卓游戏讨论专题、攻略交流和玩家反馈。`
-    : TOPICS_PAGE_DESCRIPTION;
+  const siteName = String(config?.basic?.site_name || 'APKScc').trim() || 'APKScc';
   const shareImage = String(config?.basic?.share_image || '').trim();
+  const q = String(params?.q || '').trim();
+  const tab = normalizeTopicTab(params?.tab);
+  const typeFilter = normalizeTopicTypeFilter(params?.type);
+  const page = clampTopicPage(params?.page);
+  const hotPage = clampTopicPage(params?.hotPage);
+  const officialPage = clampTopicPage(params?.officialPage);
+  const newPage = clampTopicPage(params?.newPage);
 
-  return {
-    title: { absolute: title },
-    description,
-    robots: {
-      index: !keyword,
-      follow: true,
-      googleBot: {
-        index: !keyword,
-        follow: true,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-        'max-video-preview': -1,
-      },
-    },
-    alternates: {
-      canonical: '/community/topics',
-      languages: {
-        'zh-CN': '/community/topics',
-        'x-default': '/community/topics',
-      },
-    },
-    openGraph: {
-      title,
-      description,
-      url: absoluteUrl('/community/topics'),
-      siteName,
-      type: 'website',
-      locale: 'zh_CN',
-      images: shareImage ? [{ url: shareImage, width: 1200, height: 630, alt: `${siteName} 社区话题` }] : [],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: shareImage ? [shareImage] : [],
-    },
-  };
+  const hotSummary = await getCommunityTopics({ page: 1, pageSize: 8, sort: 'hot' });
+
+  return buildCommunityTopicsMetadata({
+    siteName,
+    shareImage,
+    q,
+    tab,
+    typeFilter,
+    page,
+    hotPage,
+    officialPage,
+    newPage,
+    hotTopics: hotSummary.list,
+  });
 }
 
 export default async function CommunityTopicsPage({
@@ -104,92 +90,180 @@ export default async function CommunityTopicsPage({
   searchParams: Promise<TopicPageSearchParams>;
 }) {
   const [config, params] = await Promise.all([getPublicSiteConfig(300), searchParams]);
-  const siteName = String(config?.basic?.site_name || 'APKScc').trim();
+  const siteName = String(config?.basic?.site_name || 'APKScc').trim() || 'APKScc';
   const q = String(params?.q || '').trim();
-  const sort = normalizeSort(params?.sort);
-  const page = clampPage(params?.page);
-  const hotPage = clampPage(params?.hotPage);
-  const officialPage = clampPage(params?.officialPage);
-  const newPage = clampPage(params?.newPage);
+  const sort = normalizeTopicSort(params?.sort);
+  const tab = normalizeTopicTab(params?.tab);
+  const typeFilter = normalizeTopicTypeFilter(params?.type);
+  const page = clampTopicPage(params?.page);
+  const hotPage = clampTopicPage(params?.hotPage);
+  const officialPage = clampTopicPage(params?.officialPage);
+  const newPage = clampTopicPage(params?.newPage);
 
-  const [hotTopics, officialTopics, newTopics, searchResult] = q
-    ? await Promise.all([
-        getCommunityTopics({ page: 1, pageSize: TOPIC_PAGE_SIZE, sort: 'hot' }),
-        getCommunityTopics({ page: 1, pageSize: TOPIC_PAGE_SIZE, sort: 'hot', isOfficial: true }),
-        getCommunityTopics({ page: 1, pageSize: TOPIC_PAGE_SIZE, sort: 'new' }),
-        getCommunityTopics({ page, pageSize: TOPIC_PAGE_SIZE, sort, q }),
-      ])
-    : await Promise.all([
-        getCommunityTopics({ page: hotPage, pageSize: TOPIC_PAGE_SIZE, sort: 'hot' }),
-        getCommunityTopics({ page: officialPage, pageSize: TOPIC_PAGE_SIZE, sort: 'hot', isOfficial: true }),
-        getCommunityTopics({ page: newPage, pageSize: TOPIC_PAGE_SIZE, sort: 'new' }),
-        Promise.resolve(null),
-      ]);
+  let searchResult: TopicPageResult | null = null;
+  let activeTabResult: TopicPageResult | null = null;
+  let hotResult: TopicPageResult = EMPTY_RESULT;
+  let officialResult: TopicPageResult = EMPTY_RESULT;
+  let newResult: TopicPageResult = EMPTY_RESULT;
+  let quickLinkSource: CommunityTopicItem[] = [];
 
-  const sections = [
+  if (q) {
+    const [searchData, hotQuickData, officialCountData, newCountData] = await Promise.all([
+      getCommunityTopics({
+        page,
+        pageSize: TOPICS_LIST_PAGE_SIZE,
+        sort,
+        ...(typeFilter ? { type: typeFilter } : {}),
+        q,
+      }),
+      getCommunityTopics({ page: 1, pageSize: 10, sort: 'hot' }),
+      getCommunityTopics({ page: 1, pageSize: 1, sort: 'hot', isOfficial: true }),
+      getCommunityTopics({ page: 1, pageSize: 1, sort: 'new' }),
+    ]);
+    searchResult = searchData;
+    hotResult = hotQuickData;
+    officialResult = officialCountData;
+    newResult = newCountData;
+    quickLinkSource = hotQuickData.list;
+  } else if (tab !== 'all') {
+    const [tabData, hotQuickData, officialCountData, newCountData] = await Promise.all([
+      getCommunityTopics({
+        page,
+        pageSize: TOPICS_LIST_PAGE_SIZE,
+        sort: tab === 'new' ? 'new' : 'hot',
+        ...(tab === 'official' ? { isOfficial: true } : {}),
+        ...(typeFilter ? { type: typeFilter } : {}),
+      }),
+      tab === 'hot' && !typeFilter
+        ? Promise.resolve(null)
+        : getCommunityTopics({ page: 1, pageSize: 10, sort: 'hot' }),
+      tab === 'official' && !typeFilter
+        ? Promise.resolve(null)
+        : getCommunityTopics({ page: 1, pageSize: 1, sort: 'hot', isOfficial: true }),
+      tab === 'new' && !typeFilter
+        ? Promise.resolve(null)
+        : getCommunityTopics({ page: 1, pageSize: 1, sort: 'new' }),
+    ]);
+
+    activeTabResult = tabData;
+    hotResult = hotQuickData || tabData;
+    officialResult = officialCountData || tabData;
+    newResult = newCountData || tabData;
+    quickLinkSource = (hotQuickData || tabData).list;
+  } else {
+    const [hotData, officialData, newData] = await Promise.all([
+      getCommunityTopics({
+        page: hotPage,
+        pageSize: TOPICS_OVERVIEW_HOT_SIZE,
+        sort: 'hot',
+        ...(typeFilter ? { type: typeFilter } : {}),
+      }),
+      getCommunityTopics({
+        page: officialPage,
+        pageSize: 8,
+        sort: 'hot',
+        isOfficial: true,
+      }),
+      getCommunityTopics({
+        page: newPage,
+        pageSize: TOPICS_OVERVIEW_NEW_SIZE,
+        sort: 'new',
+        ...(typeFilter ? { type: typeFilter } : {}),
+      }),
+    ]);
+
+    hotResult = hotData;
+    officialResult = officialData;
+    newResult = newData;
+    quickLinkSource = hotData.list;
+  }
+
+  const sections: TopicSection[] = [
     {
-      id: 'hot' as const,
+      id: 'hot',
       title: '热门话题',
       description: '热度最高的社区专题',
-      icon: 'hot' as const,
-      result: hotTopics,
-      pageParam: 'hotPage' as const,
+      icon: 'hot',
+      result: hotResult,
+      pageParam: 'hotPage',
     },
     {
-      id: 'official' as const,
-      title: '官方话题',
+      id: 'official',
+      title: '官方版块',
       description: '官方维护的讨论专题',
-      icon: 'official' as const,
-      result: officialTopics,
-      pageParam: 'officialPage' as const,
+      icon: 'official',
+      result: officialResult,
+      pageParam: 'officialPage',
     },
     {
-      id: 'new' as const,
+      id: 'new',
       title: '最新话题',
       description: '最近创建的社区专题',
-      icon: 'new' as const,
-      result: newTopics,
-      pageParam: 'newPage' as const,
+      icon: 'new',
+      result: newResult,
+      pageParam: 'newPage',
     },
   ];
 
-  const structuredTopics = q && searchResult ? searchResult.list : sections.flatMap((section) => section.result.list);
-  const collectionJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'CollectionPage',
-    name: `${siteName} 社区话题`,
-    description: TOPICS_PAGE_DESCRIPTION,
-    inLanguage: 'zh-CN',
-    url: absoluteUrl('/community/topics'),
-    isPartOf: {
-      '@type': 'WebSite',
-      name: siteName,
-      url: absoluteUrl('/'),
-    },
-  };
-  const itemListJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'ItemList',
-    name: q ? `${siteName} 社区话题搜索：${q}` : `${siteName} 社区话题专题`,
-    itemListOrder: 'https://schema.org/ItemListOrderDescending',
-    numberOfItems: structuredTopics.length,
-    itemListElement: structuredTopics.slice(0, 48).map((topic, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      url: absoluteUrl(topicHref(topic)),
-      name: String(topic.name || '社区话题').trim(),
-      description: clampText(topic.description || topic.app_info?.summary),
-      image: topicImage(topic),
-    })),
-  };
+  const hotQuickLinks = buildCleanQuickLinks(quickLinkSource);
+
+  const structuredTopics =
+    q && searchResult
+      ? searchResult.list
+      : tab !== 'all' && activeTabResult
+        ? activeTabResult.list
+        : sections.flatMap((section) => section.result.list);
+
+  const canonicalPath = resolveCommunityTopicsCanonicalPath({
+    q,
+    tab,
+    typeFilter,
+    page,
+    hotPage,
+    officialPage,
+    newPage,
+  });
+
+  const { breadcrumbJsonLd, collectionJsonLd, itemListJsonLd } =
+    buildCommunityTopicsJsonLdGraph({
+      siteName,
+      canonicalPath,
+      q,
+      tab,
+      page:
+        tab === 'all'
+          ? Math.max(hotPage, officialPage, newPage)
+          : page,
+      topics: structuredTopics,
+    });
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }} />
-      {structuredTopics.length > 0 ? (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeTopicsJsonLd(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeTopicsJsonLd(collectionJsonLd) }}
+      />
+      {itemListJsonLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeTopicsJsonLd(itemListJsonLd) }}
+        />
       ) : null}
-      <CommunityTopicsPageView q={q} sort={sort} searchResult={searchResult} sections={sections} />
+      <CommunityTopicsPageView
+        q={q}
+        sort={sort}
+        tab={tab}
+        typeFilter={typeFilter}
+        page={page}
+        searchResult={searchResult}
+        activeTabResult={activeTabResult}
+        sections={sections}
+        hotQuickLinks={hotQuickLinks}
+      />
     </>
   );
 }

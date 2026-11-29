@@ -28,7 +28,7 @@ export type GameDetailSeoInput = {
 };
 
 const SEO_MARKUP_NOISE_PATTERN =
-  /!\[[^\]]*\]\(|\[[^\]]+\]\(|\b(?:https?|acbox|uu-mobile):\/\/|<[^>]+>|[`*_~]/i;
+  /!\[[^\]]*\]\(|\[[^\]]+\]\(|\b(?:https?|acbox|uu-mobile):\/\/|<[^>]+>|[`*_]|~~/i;
 const SEO_UNDERSCORE_SENTINEL = '\uE000';
 
 export function hasSeoMarkupNoise(input?: string | null): boolean {
@@ -56,7 +56,8 @@ export function sanitizeSeoText(input?: string | null): string {
     .replace(/^---+$/gm, ' ')
     .replace(/^[-*+]\s+/gm, '')
     .replace(/^\d+\.\s+/gm, '')
-    .replace(/[`*_~]/g, '')
+    .replace(/~~/g, '')
+    .replace(/[`*_]/g, '')
     .replace(/\b(?:https?|acbox|uu-mobile):\/\/[^\s<>"')\]]+/gi, ' ')
     .replace(
       /<\/?(?:p|div|section|article|blockquote|li|ul|ol|h[1-6]|span|strong|em|code|pre|table|thead|tbody|tr|th|td)[^>]*>/gi,

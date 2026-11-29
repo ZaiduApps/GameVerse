@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  EyeOff,
   Heart,
   ImageIcon,
   MessageCircle,
@@ -17,7 +18,6 @@ import {
   Share2,
   ThumbsDown,
   Trash2,
-  EyeOff,
   X,
 } from 'lucide-react';
 
@@ -37,6 +37,7 @@ import { useToast } from '@/hooks/use-toast';
 import { trackedApiFetch } from '@/lib/api';
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
 import { getCommunityPostPreviewText } from '@/lib/community-post-preview';
+import { formatRelativeActivityTime } from '@/lib/community-ranking';
 import { cn } from '@/lib/utils';
 import type { CommunityPost } from '@/types';
 
@@ -122,12 +123,12 @@ function getImageCellClass(count: number, index: number) {
 
 function getNaturalImageButtonClass(count: number) {
   if (count === 1) {
-    return 'max-w-full sm:max-w-[640px]';
+    return 'max-w-full sm:max-w-[600px]';
   }
   if (count === 2) {
-    return 'max-w-[calc(50%_-_0.25rem)] sm:max-w-[300px]';
+    return 'max-w-[calc(50%_-_0.25rem)] sm:max-w-[290px]';
   }
-  return 'max-w-[calc(33.333%_-_0.25rem)] sm:max-w-[204px]';
+  return 'max-w-[calc(33.333%_-_0.25rem)] sm:max-w-[196px]';
 }
 
 export default function CommunityFeedPostCard({
@@ -154,22 +155,61 @@ export default function CommunityFeedPostCard({
   const [dislikeCount, setDislikeCount] = useState(Math.max(0, Number(post.dislikesCount || 0)));
   const [dislikePending, setDislikePending] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
+  const [statusWatchReady, setStatusWatchReady] = useState(index < 4);
   const [previewState, setPreviewState] = useState<{ images: string[]; index: number } | null>(null);
   const touchStartX = useRef<number | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const prefetchedPostRef = useRef(false);
 
   const postId = String(post.id || '').trim();
   const postHref = postId ? `/community/post/${encodeURIComponent(postId)}` : '/community';
+
+  const prefetchPost = () => {
+    if (prefetchedPostRef.current || !postId) return;
+    prefetchedPostRef.current = true;
+    router.prefetch(postHref);
+  };
   const authorHref = getCommunityAuthorProfileHref(post);
-  const previewText = getCommunityPostPreviewText(post, density === 'compact' ? 110 : 220, '暂无内容');
+  const previewText = getCommunityPostPreviewText(post, density === 'compact' ? 110 : 210, '暂无内容');
   const images = useMemo(
-    () => Array.from(new Set([...(post.previewImages || []), post.imageUrl].map((url) => String(url || '').trim()).filter(Boolean))).slice(0, 9),
+    () =>
+      Array.from(
+        new Set(
+          [...(post.previewImages || []), post.imageUrl]
+            .map((url) => String(url || '').trim())
+            .filter(Boolean),
+        ),
+      ).slice(0, 9),
     [post.imageUrl, post.previewImages],
   );
   const links = useMemo(() => extractPostLinks(post), [post]);
-  const topics = useMemo(
-    () => Array.from(new Set([...(post.topicNames || []), ...(post.tags || [])].map((tag) => String(tag || '').trim()).filter(Boolean))).slice(0, 4),
-    [post.tags, post.topicNames],
-  );
+  const topicChips = useMemo(() => {
+    const linkByName = new Map(
+      (post.topicLinks || []).map((item) => [item.name.trim(), item]),
+    );
+    const names = Array.from(
+      new Set(
+        [...(post.topicNames || []), ...(post.tags || [])]
+          .map((tag) => String(tag || '').trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 4);
+    return names.map((name) => {
+      const matched = linkByName.get(name);
+      const slugOrId = matched?.slug || matched?.id;
+      return {
+        name,
+        href: slugOrId
+          ? `/community/topic/${encodeURIComponent(slugOrId)}`
+          : `/community?topicName=${encodeURIComponent(name)}`,
+      };
+    });
+  }, [post.tags, post.topicLinks, post.topicNames]);
+
+  const replyActivityText = useMemo(() => {
+    if (!post.lastCommentedAt || Number(post.commentsCount || 0) <= 0) return '';
+    return formatRelativeActivityTime(post.lastCommentedAt);
+  }, [post.commentsCount, post.lastCommentedAt]);
 
   useEffect(() => {
     setLikeCount(Math.max(0, Number(post.likesCount || 0)));
@@ -183,6 +223,26 @@ export default function CommunityFeedPostCard({
   }, [postId]);
 
   useEffect(() => {
+    if (statusWatchReady || !isAuthenticated || !token) return;
+    const node = cardRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setStatusWatchReady(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setStatusWatchReady(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isAuthenticated, statusWatchReady, token]);
+
+  useEffect(() => {
     let cancelled = false;
     if (!postId || !isAuthenticated || !token) {
       setLiked(false);
@@ -190,6 +250,8 @@ export default function CommunityFeedPostCard({
         cancelled = true;
       };
     }
+    if (!statusWatchReady) return undefined;
+
     void trackedApiFetch(`/content/${encodeURIComponent(postId)}/like-status`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
@@ -217,7 +279,7 @@ export default function CommunityFeedPostCard({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, postId, token]);
+  }, [isAuthenticated, postId, statusWatchReady, token]);
 
   useEffect(() => {
     if (!previewState) return;
@@ -354,9 +416,11 @@ export default function CommunityFeedPostCard({
 
   return (
     <article
+      ref={cardRef}
       className={cn(
-        'group relative rounded-lg bg-card px-4 py-4 shadow-sm transition-colors hover:bg-muted/20 sm:px-5',
-        density === 'compact' && 'px-3 py-3 sm:px-4',
+        'group relative rounded-2xl border border-border/60 bg-card px-4 py-4 shadow-sm transition-colors hover:border-border sm:px-5',
+        index > 2 && '[contain-intrinsic-size:auto_260px] [content-visibility:auto]',
+        density === 'compact' && 'px-3.5 py-3 sm:px-4',
         className,
       )}
     >
@@ -370,7 +434,7 @@ export default function CommunityFeedPostCard({
             }}
             className="mt-0.5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Avatar className="h-9 w-9">
+            <Avatar className="h-9 w-9 border border-border/50">
               <AvatarImage src={post.user.avatarUrl} alt={post.user.name} />
               <AvatarFallback>{post.user.name.slice(0, 1)}</AvatarFallback>
             </Avatar>
@@ -382,30 +446,60 @@ export default function CommunityFeedPostCard({
             <div className="min-w-0">
               {!hideAuthor ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-sm leading-5">
-                  <Link href={authorHref || postHref} prefetch={false} className="font-semibold text-foreground hover:text-primary">
+                  <Link
+                    href={authorHref || postHref}
+                    prefetch={false}
+                    className="font-semibold text-foreground hover:text-primary"
+                  >
                     {post.user.name}
                   </Link>
                   {post.authorUsername ? (
-                    <span className="text-muted-foreground">@{post.authorUsername}</span>
+                    <span className="text-xs text-muted-foreground">@{post.authorUsername}</span>
                   ) : null}
-                  {post.isTop ? <Badge className="h-5 px-1.5 text-[10px]">置顶</Badge> : null}
-                  {post.isRecommended ? <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">推荐</Badge> : null}
+                  {post.isTop ? (
+                    <Badge className="h-5 rounded-md bg-[hsl(var(--tone-amber)/0.14)] px-1.5 text-[10px] font-medium text-[hsl(var(--tone-amber))] hover:bg-[hsl(var(--tone-amber)/0.18)]">
+                      置顶
+                    </Badge>
+                  ) : null}
+                  {post.isRecommended ? (
+                    <Badge
+                      variant="secondary"
+                      className="h-5 rounded-md bg-[hsl(var(--tone-blue)/0.1)] px-1.5 text-[10px] font-medium text-[hsl(var(--tone-blue))]"
+                    >
+                      精华
+                    </Badge>
+                  ) : null}
                 </div>
               ) : null}
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                {post.source ? `${post.source} · ` : ''}{post.timestamp}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <span>
+                  {post.source ? `${post.source} · ` : ''}
+                  {post.timestamp}
+                </span>
+                {replyActivityText ? (
+                  <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/75">
+                    最新回复 {replyActivityText}
+                  </span>
+                ) : null}
               </div>
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-muted-foreground lg:h-8 lg:w-8">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="更多操作"
+                  className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground lg:h-8 lg:w-8"
+                >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className="rounded-xl">
                 <DropdownMenuLabel>帖子操作</DropdownMenuLabel>
                 <DropdownMenuItem asChild>
-                  <Link href={postHref} prefetch={false} onClick={persistReturnAndOpen}>查看详情</Link>
+                  <Link href={postHref} prefetch={false} onClick={persistReturnAndOpen}>
+                    查看详情
+                  </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void handleShare()}>复制链接</DropdownMenuItem>
                 {canManage ? (
@@ -415,7 +509,11 @@ export default function CommunityFeedPostCard({
                       <EyeOff className="mr-2 h-4 w-4" />
                       隐藏
                     </DropdownMenuItem>
-                    <DropdownMenuItem disabled={moderationBusy} className="text-red-600 focus:text-red-600" onClick={() => onDelete?.(post)}>
+                    <DropdownMenuItem
+                      disabled={moderationBusy}
+                      className="text-red-600 focus:text-red-600"
+                      onClick={() => onDelete?.(post)}
+                    >
                       <Trash2 className="mr-2 h-4 w-4" />
                       删除
                     </DropdownMenuItem>
@@ -425,32 +523,39 @@ export default function CommunityFeedPostCard({
             </DropdownMenu>
           </div>
 
-          <Link href={postHref} prefetch={false} onClick={persistReturnAndOpen} className="mt-2 block min-w-0">
+          <Link
+            href={postHref}
+            prefetch={false}
+            onClick={persistReturnAndOpen}
+            onMouseEnter={prefetchPost}
+            onFocus={prefetchPost}
+            className="mt-2 block min-w-0"
+          >
             {post.title ? (
-              <h3 className="mb-1 line-clamp-2 text-[15px] font-semibold leading-6 text-foreground group-hover:text-primary">
+              <h3 className="mb-1 line-clamp-2 text-[15px] font-semibold leading-6 text-foreground group-hover:text-primary sm:text-base">
                 {post.title}
               </h3>
             ) : null}
             <p
               className={cn(
-                'whitespace-pre-line break-words text-[15px] leading-7 text-foreground/90',
-                density === 'compact' ? 'line-clamp-3' : 'line-clamp-6',
+                'whitespace-pre-line break-words text-[14px] leading-6 text-foreground/85 sm:text-[15px] sm:leading-7',
+                density === 'compact' ? 'line-clamp-3' : 'line-clamp-5',
               )}
             >
               {previewText}
             </p>
           </Link>
 
-          {topics.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {topics.map((topic) => (
+          {topicChips.length > 0 ? (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {topicChips.map((chip) => (
                 <Link
-                  key={`${postId}-topic-${topic}`}
-                  href={`/community?topicName=${encodeURIComponent(topic)}`}
+                  key={`${postId}-topic-${chip.name}`}
+                  href={chip.href}
                   prefetch={false}
-                  className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                  className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
                 >
-                  #{topic}
+                  #{chip.name}
                 </Link>
               ))}
             </div>
@@ -468,20 +573,21 @@ export default function CommunityFeedPostCard({
                       key={`${postId}-image-${imageIndex}-${image}`}
                       type="button"
                       className={cn(
-                        'relative inline-flex max-h-[220px] min-h-11 min-w-11 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground transition-[filter] hover:brightness-[0.98]',
-                        images.length === 1 && 'max-h-[520px]',
+                        'relative inline-flex max-h-[210px] min-h-11 min-w-11 items-center justify-center overflow-hidden rounded-xl border border-border/50 bg-muted text-muted-foreground transition-[filter] hover:brightness-[0.98]',
+                        images.length === 1 && 'max-h-[480px]',
                         getNaturalImageButtonClass(images.length),
                       )}
                       onClick={() => setPreviewState({ images, index: imageIndex })}
                     >
                       <img
                         src={image}
-                        alt={post.title || '帖子图片'}
+                        alt={post.title ? `${post.title} 配图 ${imageIndex + 1}` : `帖子图片 ${imageIndex + 1}`}
                         loading={index === 0 && imageIndex === 0 ? 'eager' : 'lazy'}
+                        decoding="async"
                         fetchPriority={index === 0 && imageIndex === 0 ? 'high' : 'auto'}
                         className={cn(
-                          'block h-auto w-auto max-w-full rounded-md object-contain',
-                          images.length === 1 ? 'max-h-[520px]' : 'max-h-[220px]',
+                          'block h-auto w-auto max-w-full rounded-xl object-contain',
+                          images.length === 1 ? 'max-h-[480px]' : 'max-h-[210px]',
                         )}
                       />
                       {overflow > 0 ? (
@@ -497,39 +603,43 @@ export default function CommunityFeedPostCard({
               <div
                 className={cn(
                   'mt-3 grid gap-1.5 overflow-hidden',
-                  images.length === 1 ? 'grid-cols-1' : images.length === 2 ? 'max-w-[520px] grid-cols-2' : 'max-w-[520px] grid-cols-3',
+                  images.length === 1
+                    ? 'grid-cols-1'
+                    : images.length === 2
+                      ? 'max-w-[520px] grid-cols-2'
+                      : 'max-w-[520px] grid-cols-3',
                 )}
               >
-              {images.map((image, imageIndex) => {
-                const overflow = images.length > 9 && imageIndex === 8 ? images.length - 9 : 0;
-                const visible = imageIndex < 9;
-                if (!visible) return null;
-                return (
-                  <button
-                    key={`${postId}-image-${imageIndex}-${image}`}
-                    type="button"
-                    className={cn(
-                      'relative overflow-hidden rounded-md bg-muted text-muted-foreground',
-                      getImageCellClass(images.length, imageIndex),
-                    )}
-                    onClick={() => setPreviewState({ images, index: imageIndex })}
-                  >
-                    <Image
-                      src={image}
-                      alt={post.title || '帖子图片'}
-                      fill
-                      sizes={images.length === 1 ? '(max-width: 768px) 92vw, 560px' : '180px'}
-                      priority={index === 0 && imageIndex === 0}
-                      className="object-cover transition-transform duration-200 group-hover:scale-[1.01]"
-                    />
-                    {overflow > 0 ? (
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
-                        +{overflow}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
+                {images.map((image, imageIndex) => {
+                  const overflow = images.length > 9 && imageIndex === 8 ? images.length - 9 : 0;
+                  const visible = imageIndex < 9;
+                  if (!visible) return null;
+                  return (
+                    <button
+                      key={`${postId}-image-${imageIndex}-${image}`}
+                      type="button"
+                      className={cn(
+                        'relative overflow-hidden rounded-xl border border-border/50 bg-muted text-muted-foreground',
+                        getImageCellClass(images.length, imageIndex),
+                      )}
+                      onClick={() => setPreviewState({ images, index: imageIndex })}
+                    >
+                      <Image
+                        src={image}
+                        alt={post.title ? `${post.title} 配图 ${imageIndex + 1}` : `帖子图片 ${imageIndex + 1}`}
+                        fill
+                        sizes={images.length === 1 ? '(max-width: 768px) 92vw, 560px' : '180px'}
+                        priority={index === 0 && imageIndex === 0}
+                        className="object-cover"
+                      />
+                      {overflow > 0 ? (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
+                          +{overflow}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
               </div>
             )
           ) : null}
@@ -542,7 +652,7 @@ export default function CommunityFeedPostCard({
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer nofollow ugc"
-                  className="flex min-w-0 items-center gap-2 rounded-md bg-muted/45 px-2.5 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="flex min-w-0 items-center gap-2 rounded-xl border border-border/50 bg-muted/45 px-2.5 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                   onClick={(event) => event.stopPropagation()}
                 >
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" />
@@ -556,47 +666,83 @@ export default function CommunityFeedPostCard({
             <Link
               href={post.relatedApp.pkg ? `/app/${encodeURIComponent(post.relatedApp.pkg)}` : postHref}
               prefetch={false}
-              className="mt-3 flex items-center gap-2 rounded-md bg-primary/5 px-2.5 py-2 text-xs text-muted-foreground hover:bg-primary/10"
+              className="mt-3 flex items-center gap-2.5 rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-primary/10"
             >
               {post.relatedApp.icon ? (
-                <Image src={post.relatedApp.icon} alt={post.relatedApp.name} width={24} height={24} className="rounded object-cover" />
+                <Image
+                  src={post.relatedApp.icon}
+                  alt={post.relatedApp.name}
+                  width={24}
+                  height={24}
+                  className="rounded-lg object-cover"
+                />
               ) : (
                 <ImageIcon className="h-4 w-4" />
               )}
-              <span className="min-w-0 flex-1 truncate">{post.relatedApp.name}</span>
-              <span className="text-primary">查看</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-foreground/85">
+                {post.relatedApp.name}
+              </span>
+              <span className="shrink-0 font-medium text-primary">查看游戏</span>
             </Link>
           ) : null}
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t pt-2 text-muted-foreground">
-            <Button type="button" variant="ghost" size="sm" className={cn('h-10 px-2 text-xs lg:h-8', liked && 'text-primary')} onClick={() => void handleLike()} disabled={likePending}>
-              <Heart className={cn('mr-1.5 h-4 w-4', liked && 'fill-current')} />
+          <div className="mt-3 flex items-center justify-between gap-1 border-t border-border/50 pt-2 text-muted-foreground">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={cn('h-9 rounded-xl px-2 text-xs sm:h-8', liked && 'text-primary')}
+              onClick={() => void handleLike()}
+              disabled={likePending}
+            >
+              <Heart className={cn('mr-1 h-4 w-4', liked && 'fill-current')} />
               {formatCount(likeCount)}
             </Button>
-            <Button type="button" variant="ghost" size="sm" className={cn('h-10 px-2 text-xs lg:h-8', disliked && 'text-primary')} onClick={() => void handleDislike()} disabled={dislikePending}>
-              <ThumbsDown className={cn('mr-1.5 h-4 w-4', disliked && 'fill-current')} />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={cn('h-9 rounded-xl px-2 text-xs sm:h-8', disliked && 'text-primary')}
+              onClick={() => void handleDislike()}
+              disabled={dislikePending}
+            >
+              <ThumbsDown className={cn('mr-1 h-4 w-4', disliked && 'fill-current')} />
               {formatCount(dislikeCount)}
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-10 px-2 text-xs lg:h-8"
+              className="h-9 rounded-xl px-2 text-xs sm:h-8"
               onClick={() => {
                 persistReturnAndOpen();
                 router.push(`${postHref}#comments`);
               }}
             >
-              <MessageCircle className="mr-1.5 h-4 w-4" />
+              <MessageCircle className="mr-1 h-4 w-4" />
               {formatCount(post.commentsCount)}
             </Button>
-            <Button type="button" variant="ghost" size="sm" className={cn('h-10 px-2 text-xs lg:h-8', bookmarked && 'text-primary')} onClick={handleToggleBookmark}>
-              <Bookmark className={cn('mr-1.5 h-4 w-4', bookmarked && 'fill-current')} />
-              收藏
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={bookmarked ? '取消收藏' : '收藏'}
+              className={cn('h-9 rounded-xl px-2 text-xs sm:h-8', bookmarked && 'text-primary')}
+              onClick={handleToggleBookmark}
+            >
+              <Bookmark className={cn('h-4 w-4 sm:mr-1', bookmarked && 'fill-current')} />
+              <span className="hidden sm:inline">{bookmarked ? '已收藏' : '收藏'}</span>
             </Button>
-            <Button type="button" variant="ghost" size="sm" className="h-10 px-2 text-xs lg:h-8" onClick={() => void handleShare()}>
-              <Share2 className="mr-1.5 h-4 w-4" />
-              分享
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="分享帖子"
+              className="h-9 rounded-xl px-2 text-xs sm:h-8"
+              onClick={() => void handleShare()}
+            >
+              <Share2 className="h-4 w-4 sm:mr-1" />
+              <span className="hidden sm:inline">分享</span>
             </Button>
           </div>
         </div>

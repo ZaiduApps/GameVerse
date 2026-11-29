@@ -1,7 +1,14 @@
 import type { CommunityCommentItem, CommunityCommentThread } from '@/lib/community-api';
 import { isBlockedCommunityDetailLink } from '@/lib/community-link-policy';
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
-import { absoluteUrl, buildSeoDescription, hasSeoMarkupNoise, normalizeSeoAssetUrl, sanitizeSeoText } from '@/lib/seo';
+import {
+  absoluteUrl,
+  buildSeoDescription,
+  getSiteShareImageUrl,
+  hasSeoMarkupNoise,
+  normalizeSeoAssetUrl,
+  sanitizeSeoText,
+} from '@/lib/seo';
 import type { CommunityPost } from '@/types';
 
 type LinkedPageMention = {
@@ -58,7 +65,7 @@ export function getCommunityPostContentImage(post: CommunityPost): string {
 }
 
 export function getCommunityPostShareImage(post: CommunityPost, fallbackImage: string): string {
-  return getCommunityPostContentImage(post) || normalizeSeoAssetUrl(fallbackImage);
+  return getCommunityPostContentImage(post) || getSiteShareImageUrl(fallbackImage);
 }
 
 /**
@@ -74,8 +81,51 @@ export function getCommunityPostPublishedTimes(post: CommunityPost): {
   modified?: string;
 } {
   const published = String(post.rawTimestamp || '').trim() || undefined;
-  const modified = String(post.updatedAt || '').trim() || published;
+  const candidates = [
+    String(post.updatedAt || '').trim(),
+    String(post.lastCommentedAt || '').trim(),
+    published || '',
+  ].filter(Boolean);
+
+  let bestIso: string | undefined;
+  let bestTime = Number.NEGATIVE_INFINITY;
+  for (const candidate of candidates) {
+    const parsedTime = Date.parse(candidate);
+    if (Number.isFinite(parsedTime) && parsedTime > bestTime) {
+      bestTime = parsedTime;
+      bestIso = candidate;
+    }
+  }
+
+  const modified = bestIso || candidates[0] || undefined;
   return { published, modified };
+}
+
+export function buildCommunityPostSeoKeywords(post: CommunityPost, siteName: string): string[] {
+  const normalizedSite = sanitizeSeoText(siteName) || 'APKScc';
+  const title = sanitizeSeoText(post.title || '');
+  const summaryFallback = !title ? sanitizeSeoText(post.summary || post.content || '') : '';
+  const primaryKeyword =
+    title ||
+    (summaryFallback.length > 30 ? summaryFallback.slice(0, 30).trim() : summaryFallback);
+
+  const candidates = [
+    primaryKeyword,
+    ...(Array.isArray(post.topicNames) ? post.topicNames : []),
+    ...(Array.isArray(post.topicLinks) ? post.topicLinks.map((item) => item?.name) : []),
+    post.relatedApp?.name,
+    post.category,
+    `${normalizedSite}社区`,
+    ...(Array.isArray(post.tags) ? post.tags : []),
+  ];
+
+  return Array.from(
+    new Set(
+      candidates
+        .map((item) => sanitizeSeoText(item))
+        .filter((item) => Boolean(item) && (item === primaryKeyword || item.length <= 50)),
+    ),
+  ).slice(0, 12);
 }
 
 export function getCommunityAuthorProfileUrl(post: CommunityPost): string | undefined {
@@ -158,6 +208,13 @@ export function buildCommunityPostDiscussionJsonLd(params: {
   const { published: postPublishedAt, modified: postModifiedAt } = getCommunityPostPublishedTimes(post);
   const authorName = String(post.user?.name || '匿名用户').trim();
   const headline = sanitizeSeoText(post.title || '');
+  const cleanText = sanitizeSeoText(post.content || '') || postDescription || undefined;
+  const wordCount = cleanText ? cleanText.replace(/\s+/g, '').length : undefined;
+  const relatedAppName = sanitizeSeoText(post.relatedApp?.name || '');
+  const relatedAppPkg = String(post.relatedApp?.pkg || '').trim();
+  const primaryTopic = post.topicLinks?.[0];
+  const primaryTopicTarget = String(primaryTopic?.slug || primaryTopic?.id || '').trim();
+  const primaryTopicName = sanitizeSeoText(primaryTopic?.name || '');
   const linkedPageMentions = buildLinkedPageMentions(post);
 
   return {
@@ -167,7 +224,8 @@ export function buildCommunityPostDiscussionJsonLd(params: {
     headline: headline || undefined,
     name: headline || undefined,
     description: postDescription || undefined,
-    text: sanitizeSeoText(post.content || '') || postDescription || undefined,
+    text: cleanText,
+    wordCount,
     image: postImage ? [postImage] : undefined,
     datePublished: postPublishedAt,
     dateModified: postModifiedAt,
@@ -177,6 +235,16 @@ export function buildCommunityPostDiscussionJsonLd(params: {
       '@id': canonicalUrl,
     },
     inLanguage: 'zh-CN',
+    about: relatedAppName
+      ? {
+          '@type': 'SoftwareApplication',
+          name: relatedAppName,
+          applicationCategory: 'GameApplication',
+          ...(relatedAppPkg
+            ? { url: absoluteUrl(`/app/${encodeURIComponent(relatedAppPkg)}`) }
+            : {}),
+        }
+      : undefined,
     author: {
       '@type': 'Person',
       name: authorName,
@@ -194,11 +262,18 @@ export function buildCommunityPostDiscussionJsonLd(params: {
         : undefined,
     },
     articleSection: String(post.category || '社区').trim(),
-    isPartOf: {
-      '@type': 'WebPage',
-      url: absoluteUrl('/community'),
-      name: `${siteName} 社区`,
-    },
+    isPartOf:
+      primaryTopic && primaryTopicTarget
+        ? {
+            '@type': 'WebPage',
+            url: absoluteUrl(`/community/topic/${encodeURIComponent(primaryTopicTarget)}`),
+            name: primaryTopicName || primaryTopic.name,
+          }
+        : {
+            '@type': 'WebPage',
+            url: absoluteUrl('/community'),
+            name: `${siteName} 社区`,
+          },
     discussionUrl: canonicalUrl,
     commentCount: Number(post.commentsCount || 0),
     keywords: Array.isArray(post.tags) ? post.tags.filter(Boolean).join(',') : undefined,
@@ -244,4 +319,8 @@ export function buildCommunityPostDiscussionJsonLd(params: {
       })
       .filter((comment) => Boolean(comment.text && comment.datePublished)),
   };
+}
+
+export function serializeCommunityPostJsonLd(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
 }

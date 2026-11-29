@@ -74,6 +74,7 @@ export interface CommunityPost {
   };
   timestamp: string;
   rawTimestamp?: string;
+  lastCommentedAt?: string;
   updatedAt?: string;
   source?: string; // e.g., "来自web", "来自Android"
   title?: string;
@@ -103,6 +104,11 @@ export interface CommunityPost {
   tags?: string[];
   topicIds?: string[];
   topicNames?: string[];
+  topicLinks?: Array<{
+    id?: string;
+    slug?: string;
+    name: string;
+  }>;
   category?: string; // e.g., "游戏综合区"
   commentsCount: number;
   likesCount: number;
@@ -548,6 +554,7 @@ export interface SiteConfig {
     max_image_bytes?: number;
     max_content_chars?: number;
     rules?: string[];
+    rules_markdown?: string;
   };
   is_active?: boolean;
   is_maintenance?: boolean;

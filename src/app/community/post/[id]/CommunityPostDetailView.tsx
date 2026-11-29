@@ -1,22 +1,19 @@
 ﻿'use client';
 
 import type { CommunityPost } from '@/types';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import Image from 'next/image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, ExternalLink, Eye, MessageSquare, RotateCcw, Send, Share2, ThumbsDown, ThumbsUp, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Eye, ListTree, MessageSquare, RotateCcw, Send, Share2, ThumbsDown, ThumbsUp, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { buildRenderedMarkdownDocument, cn } from '@/lib/utils';
+import { buildRenderedMarkdownDocument, cn, type RenderedMarkdownDocument } from '@/lib/utils';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
 import { sanitizeSeoText } from '@/lib/seo';
 import { trackedApiFetch } from '@/lib/api';
-import {
-  COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS,
-  getCommunityUrlHost,
-  isBlockedCommunityDetailLink,
-} from '@/lib/community-link-policy';
+import { COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS } from '@/lib/community-link-policy';
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
 import { hasValidCommunityReturnIntent, requestCommunityReturnRestore } from '@/lib/community-return';
 import { useAuth } from '@/context/auth-context';
@@ -36,7 +33,6 @@ import {
   stripCommunityMarkdownCodeSegments,
   type CommunityCommentThread,
 } from '@/lib/community-api';
-import AppDownloadGuideDialog from '@/components/app-download-guide-dialog';
 import ContentReportDialog from '@/components/content-report-dialog';
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -45,9 +41,16 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 
+const AppDownloadGuideDialog = dynamic(
+  () => import('@/components/app-download-guide-dialog'),
+  { ssr: false },
+);
+
 interface CommunityPostDetailViewProps {
   post: CommunityPost;
   initialComments?: CommunityCommentThread[];
+  initialRenderedContent?: RenderedMarkdownDocument;
+  relatedPosts?: CommunityPost[];
 }
 
 const BOOKMARK_STORAGE_KEY = 'community:bookmarked-posts:v1';
@@ -79,38 +82,12 @@ function formatCount(value?: number | null): string {
   return String(count);
 }
 
-function normalizeComparableImageUrl(value?: string): string {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.trim().toLowerCase();
-    let path = decodeURIComponent(parsed.pathname || '/').trim();
-    if (!path.startsWith('/')) path = `/${path}`;
-    path = path.replace(/\/+$/, '') || '/';
-    return `${host}${path}`;
-  } catch {
-    return raw.toLowerCase();
-  }
-}
-
 function normalizeHeadingText(value?: string): string {
   return String(value || '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-}
-
-function buildFaviconUrl(value: string): string | undefined {
-  const host = getCommunityUrlHost(value).replace(/^www\./, '');
-  if (!host) return undefined;
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`;
-}
-
-function isBlockedDetailLink(value: string): boolean {
-  return isBlockedCommunityDetailLink(value);
 }
 
 function normalizeNonNegativeCount(value: unknown): number {
@@ -140,6 +117,8 @@ function getHashCommentId(): string {
 export default function CommunityPostDetailView({
   post,
   initialComments = [],
+  initialRenderedContent,
+  relatedPosts = [],
 }: CommunityPostDetailViewProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -186,6 +165,7 @@ export default function CommunityPostDetailView({
   const requestedCommentContextIdsRef = useRef<Set<string>>(new Set());
   // React Strict Mode 在开发态会重复执行 effect；按页面实例去重，避免浏览量被重复计数。
   const recordedViewPostIdsRef = useRef<Set<string>>(new Set());
+  const prefetchedRelatedPostIdsRef = useRef<Set<string>>(new Set());
   const authorProfileHref = getCommunityAuthorProfileHref(post);
   const postId = String(post.id || '').trim();
 
@@ -373,6 +353,7 @@ export default function CommunityPostDetailView({
       Array.from(
         new Set(
           [
+            ...(post.topicLinks || []).map((item) => item?.name),
             ...(post.topicNames || []),
             ...(post.tags || []),
           ]
@@ -380,29 +361,25 @@ export default function CommunityPostDetailView({
             .filter(Boolean),
         ),
       ).slice(0, 8),
-    [post.tags, post.topicNames],
+    [post.tags, post.topicLinks, post.topicNames],
   );
-  const contentLinkUrls = useMemo(() => {
-    const urls: string[] = [];
-    const imageUrlSet = new Set(contentImageUrls.map(normalizeComparableImageUrl));
-    const pushUnique = (value?: string) => {
-      const url = String(value || '').trim().replace(/[.,;!?，。；！？]+$/g, '');
-      if (!/^https?:\/\//i.test(url)) return;
-      if (isBlockedDetailLink(url)) return;
-      if (imageUrlSet.has(normalizeComparableImageUrl(url))) return;
-      if (urls.includes(url)) return;
-      urls.push(url);
-    };
-    const urlRegex = /\bhttps?:\/\/[^\s<>"')\]]+/gi;
-    let match: RegExpExecArray | null;
-    while ((match = urlRegex.exec(previewSearchContent)) !== null) {
-      pushUnique(match[0]);
-      if (urls.length >= 8) break;
-    }
-    return urls;
-  }, [contentImageUrls, previewSearchContent]);
+  const detailTopicItems = useMemo(() => {
+    const topicHrefByName = new Map<string, string>();
+    (post.topicLinks || []).forEach((item) => {
+      const name = String(item?.name || '').trim();
+      const target = String(item?.slug || item?.id || '').trim();
+      if (name && target && !topicHrefByName.has(name)) {
+        topicHrefByName.set(name, `/community/topic/${encodeURIComponent(target)}`);
+      }
+    });
+    return detailTopics.map((topic) => ({
+      name: topic,
+      href: topicHrefByName.get(topic) || `/community?topicName=${encodeURIComponent(topic)}`,
+    }));
+  }, [detailTopics, post.topicLinks]);
   const renderedContent = useMemo(
     () =>
+      initialRenderedContent ??
       buildRenderedMarkdownDocument(post.content, {
         preset: 'detail',
         blockedLinkHosts: COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS,
@@ -412,29 +389,8 @@ export default function CommunityPostDetailView({
         // 帖子标题已占了页面 h1，正文再出 h1 会稀释主题语义。
         demoteLevelOneHeadings: true,
       }),
-    [post.content, post.summary, post.title],
+    [initialRenderedContent, post.content, post.summary, post.title],
   );
-  const linkPreviews = useMemo(() => {
-    const byUrl = new Map<string, NonNullable<CommunityPost['linkPreviews']>[number]>();
-    (post.linkPreviews || []).forEach((preview) => {
-      const url = String(preview.url || '').trim();
-      if (!/^https?:\/\//i.test(url)) return;
-      if (isBlockedDetailLink(url)) return;
-      byUrl.set(url, { ...preview, url, icon: preview.icon || buildFaviconUrl(url) });
-    });
-    contentLinkUrls.forEach((url) => {
-      if (byUrl.has(url)) return;
-      const host = getCommunityUrlHost(url).replace(/^www\./, '');
-      byUrl.set(url, {
-        url,
-        title: host || '外部链接',
-        description: url,
-        icon: buildFaviconUrl(url),
-        site_name: host,
-      });
-    });
-    return [...byUrl.values()].slice(0, 4);
-  }, [contentLinkUrls, post.linkPreviews]);
   const tocItems = useMemo(() => {
     const normalizedPostTitle = normalizeHeadingText(post.title || post.summary || '');
     const filtered = renderedContent.headings.filter((item, index) => {
@@ -492,10 +448,6 @@ export default function CommunityPostDetailView({
       url: targetUrl,
       referrer,
     });
-  };
-
-  const handleLinkPreviewClick = (url: string) => {
-    recordDetailLinkClick(url);
   };
 
   const refreshCommentsSafely = async (): Promise<boolean> => {
@@ -1311,21 +1263,45 @@ export default function CommunityPostDetailView({
     };
   }, [tocItems]);
 
-  const renderCommentsCard = (options: { includeAnchor?: boolean } = {}) => (
-    <Card id={options.includeAnchor ? 'comments' : undefined} className="scroll-mt-24 overflow-hidden border-border/70 shadow-sm">
+  const hasLeftRail = Boolean(relatedApp) || tocItems.length > 0;
+  const primaryTopic = post.topicLinks?.[0];
+  const primaryTopicTarget = String(primaryTopic?.slug || primaryTopic?.id || '').trim();
+  const primaryTopicName = sanitizeSeoText(primaryTopic?.name || '');
+  const primaryTopicHref =
+    primaryTopicName && primaryTopicTarget
+      ? `/community/topic/${encodeURIComponent(primaryTopicTarget)}`
+      : '';
+  const breadcrumbItems = [
+    BREADCRUMB_ROOT,
+    { name: '社区', href: '/community' },
+    ...(primaryTopicHref ? [{ name: primaryTopicName, href: primaryTopicHref }] : []),
+    {
+      name: sanitizeSeoText(post.title || post.summary) || '帖子详情',
+      href: `/community/post/${encodeURIComponent(post.id)}`,
+    },
+  ];
+  const displayHeading =
+    String(post.title || '').trim() ||
+    sanitizeSeoText(post.summary || post.content).slice(0, 60).trim() ||
+    '社区讨论详情';
+  const visibleRelatedPosts = useMemo(
+    () => relatedPosts.filter((item) => Boolean(item?.id) && item.id !== postId).slice(0, 5),
+    [postId, relatedPosts],
+  );
+  const prefetchRelatedPost = (targetPostId: string, href: string) => {
+    if (!targetPostId || prefetchedRelatedPostIdsRef.current.has(targetPostId)) return;
+    prefetchedRelatedPostIdsRef.current.add(targetPostId);
+    router.prefetch(href);
+  };
+
+  const commentsCard = (
+    <Card className="overflow-hidden rounded-2xl border-border/60 shadow-sm">
       <CardHeader className="border-b px-4 py-3">
         <div className="flex items-center justify-between gap-3">
-          {options.includeAnchor ? (
-            <h2 className="flex items-center text-base font-semibold">
-              <MessageSquare size={18} className="mr-2 text-primary" />
-              评论区
-            </h2>
-          ) : (
-            <div className="flex items-center text-base font-semibold">
-              <MessageSquare size={18} className="mr-2 text-primary" />
-              评论区
-            </div>
-          )}
+          <h2 className="flex items-center text-base font-semibold">
+            <MessageSquare size={18} className="mr-2 text-primary" />
+            评论区
+          </h2>
           <span className="shrink-0 text-xs text-muted-foreground">{formatCount(totalCommentCount)} 条互动</span>
         </div>
       </CardHeader>
@@ -1337,11 +1313,11 @@ export default function CommunityPostDetailView({
               <AvatarFallback>{(user?.name || user?.username || 'ME').slice(0, 2).toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1 space-y-2">
-              <label htmlFor={options.includeAnchor ? 'comment-input' : 'comment-input-side'} className="sr-only">
+              <label htmlFor="comment-input" className="sr-only">
                 {replyTarget ? `回复 @${replyTarget.name}` : '写下你的评论'}
               </label>
               <Textarea
-                id={options.includeAnchor ? 'comment-input' : 'comment-input-side'}
+                id="comment-input"
                 aria-label={replyTarget ? `回复 @${replyTarget.name}` : '写下你的评论'}
                 placeholder={replyTarget ? `回复 @${replyTarget.name}...` : '写下你的评论...'}
                 rows={3}
@@ -1390,8 +1366,8 @@ export default function CommunityPostDetailView({
             return (
               <div
                 key={comment.id}
-                id={options.includeAnchor ? getCommentElementId(comment.id) : undefined}
-                className="scroll-mt-24 px-4 py-4"
+                id={getCommentElementId(comment.id) || undefined}
+                className="scroll-mt-24 px-3.5 py-3.5 sm:px-4 sm:py-4"
               >
                 <div className="flex items-start gap-3">
                   {comment.user.profileHref ? (
@@ -1485,11 +1461,11 @@ export default function CommunityPostDetailView({
                     </div>
 
                     {(comment.replies?.length > 0 || comment.replyHasMore) && (
-                      <div className="mt-3 space-y-3 rounded-lg bg-muted/30 px-3 py-3">
+                      <div className="mt-3 space-y-3 rounded-xl border-l-2 border-primary/25 bg-muted/30 px-3 py-2.5">
                         {visibleReplies.map((reply) => (
                           <div
                             key={reply.id}
-                            id={options.includeAnchor ? getCommentElementId(reply.id) : undefined}
+                            id={getCommentElementId(reply.id) || undefined}
                             className="flex scroll-mt-24 items-start gap-2"
                           >
                             {reply.user.profileHref ? (
@@ -1641,7 +1617,6 @@ export default function CommunityPostDetailView({
       </CardContent>
     </Card>
   );
-  const commentsCard = renderCommentsCard({ includeAnchor: true });
 
   const currentPreviewUrl =
     selectedPreviewIndex !== null ? activePreviewImages[selectedPreviewIndex] || '' : '';
@@ -1784,122 +1759,134 @@ export default function CommunityPostDetailView({
     ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] space-y-6 py-8 fade-in">
-      <Breadcrumbs
-        items={[
-          BREADCRUMB_ROOT,
-          { name: '社区', href: '/community' },
-          {
-            name: sanitizeSeoText(post.title || post.summary) || '帖子详情',
-            href: `/community/post/${encodeURIComponent(post.id)}`,
-          },
-        ]}
-      />
-      <Button
-        variant="outline"
-        size="sm"
-        data-acbox-action="community_post_back"
-        data-acbox-label={post.id}
-        onClick={handleBackToCommunity}
-        className="mb-2 h-8 px-3 py-1 self-start btn-interactive"
+    <div
+      className={cn(
+        'mx-auto w-full space-y-4 py-1 fade-in sm:space-y-6 sm:py-2',
+        hasLeftRail ? 'max-w-[1440px]' : 'max-w-[1180px]',
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Breadcrumbs items={breadcrumbItems} className="min-w-0 flex-1" />
+        <Button
+          variant="outline"
+          size="sm"
+          data-acbox-action="community_post_back"
+          data-acbox-label={post.id}
+          onClick={handleBackToCommunity}
+          className="h-9 shrink-0 rounded-xl px-3 sm:h-8"
+        >
+          <ArrowLeft size={16} className="mr-1.5" />
+          返回社区
+        </Button>
+      </div>
+
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-6 xl:items-start',
+          hasLeftRail
+            ? 'xl:grid-cols-[260px_minmax(0,1fr)_340px]'
+            : 'xl:grid-cols-[minmax(0,1fr)_360px]',
+        )}
       >
-        <ArrowLeft size={16} className="mr-2" />
-        返回社区
-      </Button>
-
-      <div className="xl:grid xl:grid-cols-[320px_minmax(0,1fr)_360px] xl:gap-6">
-        <aside className="hidden xl:block">
-          <div className="sticky top-24 max-h-[calc(100vh-7rem)] space-y-4 overflow-y-auto overscroll-contain pr-1">
-            {relatedApp ? (
-              <Card className="relative overflow-hidden border border-white/20 shadow-xl">
-                {relatedApp.icon && (
-                  <div className="absolute inset-0">
-                    <Image
-                      src={relatedApp.icon}
-                      alt={relatedApp.name}
-                      fill
-                      priority
-                      sizes="320px"
-                      className="scale-125 object-cover blur-2xl"
-                    />
-                    <div className="absolute inset-0 bg-black/45 backdrop-blur-xl" />
-                  </div>
-                )}
-                <CardContent className="relative z-10 p-4">
-                  <div className="flex items-start gap-3">
-                    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/30 bg-white/10">
-                      {relatedApp.icon ? (
-                        <Image
-                          src={relatedApp.icon}
-                          alt={relatedApp.name}
-                          fill
-                          priority
-                          sizes="56px"
-                          className="object-cover"
-                        />
-                      ) : (
-                        <div className="h-full w-full" />
-                      )}
+        {hasLeftRail ? (
+          <aside className="hidden xl:col-start-1 xl:row-start-1 xl:block">
+            <div className="sticky top-20 max-h-[calc(100vh-6rem)] space-y-4 overflow-y-auto overscroll-contain pr-1 community-sidebar-scroll">
+              {relatedApp ? (
+                <Card className="relative overflow-hidden rounded-xl border border-white/20 shadow-sm">
+                  {relatedApp.icon && (
+                    <div className="absolute inset-0">
+                      <Image
+                        src={relatedApp.icon}
+                        alt={relatedApp.name}
+                        fill
+                        priority
+                        sizes="260px"
+                        className="scale-125 object-cover blur-2xl"
+                      />
+                      <div className="absolute inset-0 bg-black/45 backdrop-blur-xl" />
                     </div>
-                    <div className="min-w-0">
-                      <p className="line-clamp-1 text-base font-semibold text-white">{relatedApp.name}</p>
-                      {relatedAppPrimaryTag && (
-                        <Badge className="mt-1 border-white/30 bg-white/20 text-[11px] text-white">{relatedAppPrimaryTag}</Badge>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-3 line-clamp-2 text-xs leading-5 text-white/90">
-                    {relatedApp.summary || '查看关联游戏详情与资源信息。'}
-                  </p>
-                  {relatedAppHref && (
-                    <Button asChild size="sm" className="mt-3 w-full bg-white/20 text-white hover:bg-white/30">
-                      <Link
-                        href={relatedAppHref}
-                        prefetch={false}
-                        data-acbox-action="community_post_related_game_detail"
-                        data-acbox-label={relatedApp?.pkg || post.id}
-                      >
-                        查看游戏详情
-                      </Link>
-                    </Button>
                   )}
-                </CardContent>
-              </Card>
-            ) : null}
+                  <CardContent className="relative z-10 p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/30 bg-white/10">
+                        {relatedApp.icon ? (
+                          <Image
+                            src={relatedApp.icon}
+                            alt={relatedApp.name}
+                            fill
+                            priority
+                            sizes="56px"
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="h-full w-full" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="line-clamp-1 text-base font-semibold text-white">{relatedApp.name}</p>
+                        {relatedAppPrimaryTag && (
+                          <Badge className="mt-1 border-white/30 bg-white/20 text-[11px] text-white">{relatedAppPrimaryTag}</Badge>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-3 line-clamp-2 text-xs leading-5 text-white/90">
+                      {relatedApp.summary || '查看关联游戏详情与资源信息。'}
+                    </p>
+                    {relatedAppHref && (
+                      <Button asChild size="sm" className="mt-3 w-full bg-white/20 text-white hover:bg-white/30">
+                        <Link
+                          href={relatedAppHref}
+                          prefetch={false}
+                          data-acbox-action="community_post_related_game_detail"
+                          data-acbox-label={relatedApp?.pkg || post.id}
+                        >
+                          查看游戏详情
+                        </Link>
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              ) : null}
 
-            {tocItems.length > 0 ? (
-              <Card className="border-border/70 shadow-lg">
-                <CardHeader className="px-4 pb-2 pt-4">
-                  <div className="text-sm font-semibold">文章目录</div>
-                </CardHeader>
-                <CardContent className="space-y-1 px-2 pb-3">
-                  {tocItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-acbox-action="community_post_toc_jump"
-                      data-acbox-label={item.id}
-                      className={cn(
-                        'block w-full rounded-md px-3 py-2 text-left text-sm transition-colors',
-                        activeTocId === item.id
-                          ? 'bg-primary/10 font-medium text-primary'
-                          : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
-                      )}
-                      style={{ paddingLeft: `${12 + Math.max(0, item.level - tocBaseLevel) * 16}px` }}
-                      onClick={() => handleTocJump(item.id)}
-                    >
-                      <span className="break-words">{item.text}</span>
-                    </button>
-                  ))}
-                </CardContent>
-              </Card>
-            ) : null}
-          </div>
-        </aside>
+              {tocItems.length > 0 ? (
+                <Card className="rounded-xl border-border/60 shadow-sm">
+                  <CardHeader className="px-4 pb-2 pt-4">
+                    <div className="text-sm font-semibold">文章目录</div>
+                  </CardHeader>
+                  <CardContent className="space-y-1 px-2 pb-3">
+                    {tocItems.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-acbox-action="community_post_toc_jump"
+                        data-acbox-label={item.id}
+                        className={cn(
+                          'block w-full rounded-md px-3 py-2 text-left text-sm transition-colors',
+                          activeTocId === item.id
+                            ? 'bg-primary/10 font-medium text-primary'
+                            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                        )}
+                        style={{ paddingLeft: `${12 + Math.max(0, item.level - tocBaseLevel) * 16}px` }}
+                        onClick={() => handleTocJump(item.id)}
+                      >
+                        <span className="break-words">{item.text}</span>
+                      </button>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
+          </aside>
+        ) : null}
 
-        <div className="min-w-0 space-y-6">
-          <Card className="overflow-hidden border-0 bg-card shadow-sm">
-            <CardHeader className="bg-muted/15 p-4">
+        <div
+          className={cn(
+            'min-w-0 space-y-6',
+            hasLeftRail ? 'xl:col-start-2 xl:row-start-1' : 'xl:col-start-1 xl:row-start-1',
+          )}
+        >
+          <Card className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
+            <CardHeader className="border-b border-border/50 bg-transparent p-3.5 sm:p-4">
               <div className="flex items-start gap-3">
                 {authorProfileHref ? (
                   <Link
@@ -1954,98 +1941,64 @@ export default function CommunityPostDetailView({
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-4 p-4">
-              {post.title ? (
-                <h1 className="break-words text-lg font-semibold leading-7 text-foreground md:text-xl">{post.title}</h1>
-              ) : null}
+            <CardContent className="space-y-4 p-3.5 sm:p-5">
+              <h1 className="break-words text-[21px] font-bold leading-snug tracking-tight text-foreground sm:text-2xl sm:leading-9">
+                {displayHeading}
+              </h1>
 
-              {detailTopics.length > 0 ? (
+              {detailTopicItems.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {detailTopics.map((topic) => (
+                  {detailTopicItems.map((topic) => (
                     <Link
-                      key={`${post.id}-detail-topic-${topic}`}
-                      href={`/community?topicName=${encodeURIComponent(topic)}`}
+                      key={`${post.id}-detail-topic-${topic.name}`}
+                      href={topic.href}
                       prefetch={false}
-                      className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                      className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
                     >
-                      #{topic}
+                      #{topic.name}
                     </Link>
                   ))}
                 </div>
               ) : null}
 
+              {tocItems.length > 0 ? (
+                <details className="group rounded-xl border border-border/60 bg-muted/25 xl:hidden">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+                    <span className="inline-flex items-center gap-2">
+                      <ListTree className="h-4 w-4 text-primary" aria-hidden="true" />
+                      文章目录（{tocItems.length} 节）
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+                  </summary>
+                  <div className="max-h-64 space-y-0.5 overflow-y-auto border-t border-border/50 px-1.5 py-1.5">
+                    {tocItems.map((item) => (
+                      <button
+                        key={`m-${item.id}`}
+                        type="button"
+                        data-acbox-action="community_post_toc_jump"
+                        data-acbox-label={item.id}
+                        className="block w-full rounded-lg px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                        style={{ paddingLeft: `${12 + Math.max(0, item.level - tocBaseLevel) * 14}px` }}
+                        onClick={() => handleTocJump(item.id)}
+                      >
+                        <span className="break-words">{item.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+
               <h2 className="sr-only">帖子正文与玩家讨论内容</h2>
               <article
                 ref={articleRef}
-                className="max-w-none break-words text-[15px] leading-7 text-foreground/90"
+                className="max-w-none break-words text-[15.5px] leading-[1.85] text-foreground/90 sm:text-base sm:leading-8 [&_img]:cursor-zoom-in [&_pre]:max-w-full [&_table]:text-xs sm:[&_table]:text-sm"
                 dangerouslySetInnerHTML={{ __html: renderedContent.html }}
                 onPointerDownCapture={handleMarkdownPointerIntent}
                 onClick={handleMarkdownContainerClick}
               />
 
-              {linkPreviews.length > 0 ? (
-                <div className="space-y-2 rounded-lg bg-muted/25 p-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.18)]">
-                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    链接汇总
-                  </div>
-                  <div className="space-y-2">
-                    {linkPreviews.map((preview) => (
-                      <a
-                        key={`${post.id}-link-preview-${preview.url}`}
-                        href={preview.url}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow ugc"
-                        data-acbox-action="community_post_link_preview_click"
-                        data-acbox-label={preview.url}
-                        className="flex min-w-0 gap-3 rounded-md bg-background/80 p-2.5 transition-colors hover:bg-background"
-                        onClick={() => handleLinkPreviewClick(preview.url)}
-                      >
-                        {preview.image ? (
-                          <span className="relative block h-14 w-14 shrink-0 overflow-hidden rounded-md bg-muted">
-                            <Image
-                              src={preview.image}
-                              alt={preview.title || '链接预览'}
-                              fill
-                              className="object-cover"
-                            />
-                          </span>
-                        ) : preview.icon ? (
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted/60">
-                            <Image
-                              src={preview.icon}
-                              alt={preview.title || preview.site_name || '链接图标'}
-                              width={28}
-                              height={28}
-                              className="h-7 w-7 object-contain"
-                            />
-                          </span>
-                        ) : (
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
-                            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="line-clamp-1 text-sm font-medium text-foreground">
-                            {preview.title || preview.site_name || preview.url}
-                          </span>
-                          <span className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                            {preview.description || preview.url}
-                          </span>
-                          {preview.site_name ? (
-                            <span className="mt-1 block truncate text-[11px] text-muted-foreground/80">
-                              {preview.site_name}
-                            </span>
-                          ) : null}
-                        </span>
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
               {relatedApp ? (
-                <div className="rounded-lg bg-muted/25 p-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.18)]">
+                <div className="rounded-xl border border-border/60 bg-muted/25 p-3">
                   <div className="flex items-center gap-3">
                     <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
                       {relatedApp.icon ? (
@@ -2075,13 +2028,13 @@ export default function CommunityPostDetailView({
               ) : null}
             </CardContent>
 
-            <CardFooter className="flex flex-wrap items-center gap-1.5 bg-muted/15 px-4 py-3">
+            <CardFooter className="flex flex-wrap items-center gap-0.5 border-t border-border/50 bg-muted/15 px-2 py-1.5 sm:gap-1.5 sm:px-4 sm:py-3">
               <Button
                 variant="ghost"
                 size="sm"
                 data-acbox-action="community_post_like"
                 data-acbox-label={post.id}
-                className={cn('h-8 px-2 text-muted-foreground hover:text-primary', isLiked && 'text-primary')}
+                className={cn('h-10 rounded-xl px-2.5 text-muted-foreground hover:text-primary sm:h-8 sm:px-2', isLiked && 'text-primary')}
                 disabled={isSyncingLike}
                 onClick={handleLike}
               >
@@ -2093,14 +2046,14 @@ export default function CommunityPostDetailView({
                 size="sm"
                 data-acbox-action="community_post_dislike"
                 data-acbox-label={post.id}
-                className={cn('h-8 px-2 text-muted-foreground hover:text-primary', isDisliked && 'text-primary')}
+                className={cn('h-10 rounded-xl px-2.5 text-muted-foreground hover:text-primary sm:h-8 sm:px-2', isDisliked && 'text-primary')}
                 disabled={isSyncingDislike}
                 onClick={handleDislike}
               >
                 <ThumbsDown size={17} className={`mr-1.5 ${isDisliked ? 'fill-primary text-primary' : ''}`} />
                 {formatCount(dislikeCount)}
               </Button>
-              <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground hover:text-primary">
+              <Button asChild variant="ghost" size="sm" className="h-10 rounded-xl px-2.5 text-muted-foreground hover:text-primary sm:h-8 sm:px-2">
                 <a
                   href="#comments"
                   data-acbox-action="community_post_comment_anchor"
@@ -2114,20 +2067,20 @@ export default function CommunityPostDetailView({
                 size="sm"
                 data-acbox-action="community_post_bookmark"
                 data-acbox-label={post.id}
-                className={cn('h-8 px-2 text-muted-foreground hover:text-primary', bookmarked && 'text-primary')}
+                className={cn('h-10 rounded-xl px-2.5 text-muted-foreground hover:text-primary sm:h-8 sm:px-2', bookmarked && 'text-primary')}
                 onClick={handleToggleBookmark}
               >
                 <Bookmark size={17} className={`mr-1.5 ${bookmarked ? 'fill-primary text-primary' : ''}`} />
                 收藏
               </Button>
               {/* 内容举报：复用反馈工单（type=content_report），未登录先引导登录。 */}
-              <ContentReportDialog targetType="post" targetId={post.id} className="h-8 px-2" />
+              <ContentReportDialog targetType="post" targetId={post.id} className="h-10 px-2.5 sm:h-8 sm:px-2" />
               <Button
                 variant="ghost"
                 size="sm"
                 data-acbox-action="community_post_share"
                 data-acbox-label={post.id}
-                className="ml-auto h-8 px-2 text-muted-foreground hover:text-primary"
+                className="ml-auto h-10 rounded-xl px-2.5 text-muted-foreground hover:text-primary sm:h-8 sm:px-2"
                 onClick={handleSharePost}
               >
                 <Share2 size={17} className="mr-1.5" /> 分享
@@ -2135,22 +2088,81 @@ export default function CommunityPostDetailView({
             </CardFooter>
           </Card>
 
-          <div className="xl:hidden">{commentsCard}</div>
+          {visibleRelatedPosts.length > 0 ? (
+            <Card className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
+              <CardHeader className="border-b border-border/50 px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="flex items-center text-sm font-semibold text-foreground">
+                    <MessageSquare size={15} className="mr-2 text-primary" aria-hidden="true" />
+                    相关社区讨论
+                  </h2>
+                  <Link
+                    href="/community"
+                    prefetch={false}
+                    className="text-xs text-muted-foreground transition-colors hover:text-primary"
+                  >
+                    更多讨论
+                  </Link>
+                </div>
+              </CardHeader>
+              <CardContent className="divide-y divide-border/50 p-0">
+                {visibleRelatedPosts.map((item) => {
+                  const href = `/community/post/${encodeURIComponent(item.id)}`;
+                  const itemTitle = sanitizeSeoText(item.title || item.summary || item.content) || '查看社区讨论详情';
+                  const topicLabel = sanitizeSeoText(item.topicNames?.[0] || item.category || '');
+                  return (
+                    <Link
+                      key={item.id}
+                      href={href}
+                      prefetch={false}
+                      data-acbox-action="community_post_related_post"
+                      data-acbox-label={item.id}
+                      onMouseEnter={() => prefetchRelatedPost(item.id, href)}
+                      onFocus={() => prefetchRelatedPost(item.id, href)}
+                      className="group flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-muted/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-1 text-sm font-medium text-foreground transition-colors group-hover:text-primary">
+                          {itemTitle}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          {topicLabel ? <span>#{topicLabel}</span> : null}
+                          <span>{item.user?.name || '匿名用户'}</span>
+                          <span>{item.timestamp}</span>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {formatCount(item.commentsCount)} 回复
+                      </span>
+                    </Link>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
 
-        <aside className="hidden xl:block">
-          <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
-            {renderCommentsCard()}
-          </div>
-        </aside>
+        <section
+          id="comments"
+          aria-label="评论区"
+          className={cn(
+            'scroll-mt-24',
+            hasLeftRail ? 'xl:col-start-3 xl:row-start-1' : 'xl:col-start-2 xl:row-start-1',
+            'xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1 community-sidebar-scroll',
+          )}
+        >
+          {commentsCard}
+        </section>
       </div>
 
       {previewOverlay && typeof document !== 'undefined' ? createPortal(previewOverlay, document.body) : null}
 
-      <AppDownloadGuideDialog
-        open={appPromptDialogOpen}
-        onOpenChange={setAppPromptDialogOpen}
-      />
+      {appPromptDialogOpen ? (
+        <AppDownloadGuideDialog
+          open={appPromptDialogOpen}
+          onOpenChange={setAppPromptDialogOpen}
+        />
+      ) : null}
     </div>
   );
 }

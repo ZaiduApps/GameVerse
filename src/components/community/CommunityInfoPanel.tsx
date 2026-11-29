@@ -1,51 +1,74 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Flame, Hash, ScrollText, Search } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import type { CommunityTopicItem } from '@/lib/community-api';
+import { resolveCommunityRulesMarkdown } from '@/lib/community-page';
+import { formatRelativeActivityTime, rankHotPosts } from '@/lib/community-ranking';
+import { renderMarkdown } from '@/lib/utils';
 import type { CommunityPost } from '@/types';
 
 interface CommunityInfoPanelProps {
   posts?: CommunityPost[];
+  latestReplyPosts?: CommunityPost[];
   rules?: string[];
+  rulesMarkdown?: string;
   searchValue?: string;
   topics?: CommunityTopicItem[];
 }
 
-const DEFAULT_COMMUNITY_RULES = [
-  '1. 文明发言，尊重不同游戏体验。',
-  '2. 反馈问题时补充机型、版本和复现步骤。',
-  '3. 分享外链时说明来源和用途。',
-];
-
 export default function CommunityInfoPanel({
   posts,
+  latestReplyPosts,
   rules,
+  rulesMarkdown,
   searchValue = '',
   topics = [],
 }: CommunityInfoPanelProps) {
-  const displayRules =
-    Array.isArray(rules) && rules.length > 0 ? rules : DEFAULT_COMMUNITY_RULES;
+  const router = useRouter();
   const [keyword, setKeyword] = useState(searchValue);
-  const source = posts || [];
-  const hotPosts: CommunityPost[] = [...source]
-    .sort((a, b) => Number(b.likesCount || 0) - Number(a.likesCount || 0))
-    .slice(0, 5);
+  const prefetchedHrefsRef = useRef(new Set<string>());
+
+  const prefetchOnce = useCallback(
+    (href: string) => {
+      if (!href || prefetchedHrefsRef.current.has(href)) return;
+      prefetchedHrefsRef.current.add(href);
+      router.prefetch(href);
+    },
+    [router],
+  );
+
+  const hotPosts = useMemo(
+    () =>
+      rankHotPosts([...(posts || []), ...(latestReplyPosts || [])], {
+        limit: 5,
+      }),
+    [latestReplyPosts, posts],
+  );
+
+  const renderedRules = useMemo(() => {
+    const markdown = resolveCommunityRulesMarkdown(rulesMarkdown, rules);
+    return renderMarkdown(markdown, {
+      preset: 'compact',
+      demoteLevelOneHeadings: true,
+    });
+  }, [rules, rulesMarkdown]);
 
   return (
-    <Card className="sticky top-24 shadow-sm">
-      <CardHeader className="px-4 pb-2 pt-4">
-        <CardTitle className="flex items-center text-sm font-semibold">
-          <Search size={16} className="mr-2 text-primary" />
-          搜一搜
+    <Card className="rounded-2xl border-border/60 shadow-sm">
+      <CardHeader className="px-3.5 pb-1.5 pt-3">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <Search className="h-4 w-4 text-primary" />
+          社区搜索
         </CardTitle>
       </CardHeader>
-      <CardContent className="px-4 pb-4">
+      <CardContent className="px-3.5 pb-3">
         <form
           className="flex gap-2"
           onSubmit={(event) => {
@@ -57,10 +80,15 @@ export default function CommunityInfoPanel({
           <Input
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="搜帖子、链接、话题"
-            className="h-9"
+            placeholder="搜帖子、攻略、游戏或话题"
+            className="h-9 rounded-xl border-border/60"
           />
-          <Button type="submit" size="sm" className="h-9 px-3" aria-label="搜索社区">
+          <Button
+            type="submit"
+            size="sm"
+            className="h-9 rounded-xl px-3"
+            aria-label="搜索社区"
+          >
             <Search className="h-4 w-4" />
           </Button>
         </form>
@@ -68,84 +96,117 @@ export default function CommunityInfoPanel({
 
       {topics.length > 0 ? (
         <>
-          <CardHeader className="border-t px-4 pb-2 pt-4">
-            <CardTitle className="flex items-center text-sm font-semibold">
-              <Hash size={16} className="mr-2 text-primary" />
-              热门话题
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 border-t border-border/60 px-3.5 pb-1.5 pt-2.5">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <Hash className="h-4 w-4 text-primary" />
+              活跃话题
             </CardTitle>
+            <Link
+              href="/community/topics"
+              prefetch={false}
+              className="text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+            >
+              全部
+            </Link>
           </CardHeader>
-          <CardContent className="space-y-1 px-4 pb-4">
-            {topics.slice(0, 12).map((topic) => (
-              <Link
-                key={topic._id || topic.name}
-                href={`/community?topicName=${encodeURIComponent(topic.name || topic.slug || topic._id)}`}
-                prefetch={false}
-                className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/60"
-              >
-                <span className="min-w-0 truncate text-primary">#{topic.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {Number(topic.post_count || topic.heat_score || 0)}
-                </span>
-              </Link>
-            ))}
+          <CardContent className="space-y-0.5 px-3 pb-3">
+            {topics.slice(0, 6).map((topic) => {
+              const target = String(topic.slug || topic._id || '').trim();
+              const href = target
+                ? `/community/topic/${encodeURIComponent(target)}`
+                : `/community?topicName=${encodeURIComponent(topic.name)}`;
+              const recent = formatRelativeActivityTime(
+                topic.last_activity_at || topic.last_post_at,
+              );
+              return (
+                <Link
+                  key={topic._id || topic.name}
+                  href={href}
+                  prefetch={false}
+                  className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs transition-colors hover:bg-muted/60"
+                >
+                  <span className="min-w-0 truncate font-medium text-primary">
+                    #{topic.name}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {Number(topic.post_count || 0)} 帖{recent ? ` · ${recent}` : ''}
+                  </span>
+                </Link>
+              );
+            })}
           </CardContent>
         </>
       ) : null}
 
-      <CardHeader className="border-t px-4 pb-2 pt-4">
-        <CardTitle className="flex items-center text-sm font-semibold">
-          <Flame size={16} className="mr-2 text-red-500" />
-          热门帖子
+      <CardHeader className="border-t border-border/60 px-3.5 pb-1.5 pt-2.5">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <Flame className="h-4 w-4 text-[hsl(var(--tone-red))]" />
+          近期热帖 &amp; 新回复
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2 px-4 pb-4 text-xs">
+      <CardContent className="px-3 pb-3 text-xs">
         {hotPosts.length > 0 ? (
-          <ul className="space-y-1.5">
-            {hotPosts.map((post, index) => (
-              <li key={post.id}>
-                <Link
-                  href={`/community/post/${post.id}`}
-                  prefetch={false}
-                  className="flex gap-2 rounded-md px-2 py-1.5 text-foreground hover:bg-muted/60 hover:text-primary"
-                  title={post.title || post.content.substring(0, 50)}
-                >
-                  <span
-                    className={
-                      index === 0
-                        ? 'font-semibold text-red-500'
-                        : index === 1
-                          ? 'font-semibold text-orange-500'
-                          : index === 2
-                            ? 'font-semibold text-yellow-500'
-                            : 'font-semibold text-muted-foreground'
-                    }
+          <ul className="space-y-0.5">
+            {hotPosts.map((post, index) => {
+              const postHref = `/community/post/${post.id}`;
+              const replyTime = formatRelativeActivityTime(
+                post.lastCommentedAt || post.rawTimestamp,
+              );
+              return (
+                <li key={post.id}>
+                  <Link
+                    href={postHref}
+                    prefetch={false}
+                    onMouseEnter={() => prefetchOnce(postHref)}
+                    onFocus={() => prefetchOnce(postHref)}
+                    className="flex items-start gap-2 rounded-xl px-2 py-1.5 text-foreground transition-colors hover:bg-muted/60 hover:text-primary"
+                    title={post.title || post.content.substring(0, 50)}
                   >
-                    {index + 1}
-                  </span>
-                  <span className="line-clamp-2">
-                    {post.title || post.content.substring(0, 44) + (post.content.length > 44 ? '...' : '')}
-                  </span>
-                </Link>
-              </li>
-            ))}
+                    <span
+                      className={
+                        index === 0
+                          ? 'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[hsl(var(--tone-red)/0.14)] text-[10px] font-bold text-[hsl(var(--tone-red))]'
+                          : index === 1
+                            ? 'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[hsl(var(--tone-amber)/0.14)] text-[10px] font-bold text-[hsl(var(--tone-amber))]'
+                            : index === 2
+                              ? 'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-primary/15 text-[10px] font-bold text-primary'
+                              : 'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-muted-foreground'
+                      }
+                    >
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span className="line-clamp-2 font-medium leading-5">
+                        {post.title ||
+                          post.content.substring(0, 44) +
+                            (post.content.length > 44 ? '...' : '')}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        {Number(post.commentsCount || 0)} 回复 · {Number(post.likesCount || 0)} 赞
+                        {replyTime ? ` · ${replyTime}` : ''}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         ) : (
-          <p className="text-muted-foreground">暂无社区内容</p>
+          <p className="px-2 text-muted-foreground">暂无社区内容</p>
         )}
       </CardContent>
 
-      <CardHeader className="border-t px-4 pb-3 pt-4">
-        <CardTitle className="flex items-center text-sm font-semibold">
-          <ScrollText size={16} className="mr-2 text-primary" />
+      <CardHeader className="border-t border-border/60 px-3.5 pb-1.5 pt-2.5">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <ScrollText className="h-4 w-4 text-primary" />
           社区发布规范
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2 px-4 pb-4 text-xs text-muted-foreground">
-        {displayRules.map((rule, index) => (
-          <p key={`${index}-${rule}`} className="whitespace-pre-wrap break-words">
-            {rule}
-          </p>
-        ))}
+      <CardContent className="px-3.5 pb-3">
+        <div
+          className="community-rules-markdown break-words"
+          dangerouslySetInnerHTML={renderedRules}
+        />
       </CardContent>
     </Card>
   );

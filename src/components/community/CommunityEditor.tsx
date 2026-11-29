@@ -7,9 +7,9 @@ import {
   BoldItalicUnderlineToggles,
   CreateLink,
   InsertImage,
-  ListsToggle,
   MDXEditor,
   type MDXEditorMethods,
+  ListsToggle,
   Separator,
   UndoRedo,
   codeBlockPlugin,
@@ -38,6 +38,18 @@ function collectImageFiles(list: FileList | null | undefined) {
   return Array.from(list).filter((file) => file.type.startsWith('image/'));
 }
 
+function dedupeImageFiles(files: File[]): File[] {
+  const seen = new Set<string>();
+  const unique: File[] = [];
+  for (const file of files) {
+    const key = `${file.name}:${file.size}:${file.type}:${file.lastModified}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(file);
+  }
+  return unique;
+}
+
 export default function CommunityEditor({
   disabled = false,
   markdown,
@@ -59,12 +71,12 @@ export default function CommunityEditor({
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    const fromFiles = collectImageFiles(event.clipboardData?.files);
     const fromItems = Array.from(event.clipboardData?.items || [])
       .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
       .map((item) => item.getAsFile())
       .filter((file): file is File => Boolean(file));
-    const files = [...fromFiles, ...fromItems];
+    const fromFiles = collectImageFiles(event.clipboardData?.files);
+    const files = dedupeImageFiles(fromItems.length > 0 ? fromItems : fromFiles);
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -72,7 +84,7 @@ export default function CommunityEditor({
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    const files = collectImageFiles(event.dataTransfer?.files);
+    const files = dedupeImageFiles(collectImageFiles(event.dataTransfer?.files));
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();

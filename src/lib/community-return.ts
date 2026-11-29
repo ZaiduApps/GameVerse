@@ -1,7 +1,7 @@
 import type { CommunityTopicItem } from '@/lib/community-api';
 import type { CommunityPost } from '@/types';
 
-export type CommunityFeedTab = 'latest' | 'hot';
+export type CommunityFeedTab = 'latest' | 'hot' | 'latest_reply';
 
 export interface CommunityReturnFeedState {
   posts: CommunityPost[];
@@ -20,6 +20,7 @@ export interface CommunityReturnSnapshot {
   selectedTopicId: string;
   latest: CommunityReturnFeedState;
   hot: CommunityReturnFeedState;
+  latestReply?: CommunityReturnFeedState;
   scrollY: number;
   createdAt: number;
 }

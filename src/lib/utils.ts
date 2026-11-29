@@ -71,7 +71,7 @@ const isAppDeepLink = (value: string): boolean =>
 
 interface RenderMarkdownOptions {
   blockedLinkHosts?: string[];
-  preset?: "default" | "detail";
+  preset?: "default" | "detail" | "compact";
   injectHeadingAnchors?: boolean;
   renderFirstHeadingMatchingTextAsPlainBlock?: string;
   hiddenHeadingTexts?: string[];
@@ -92,7 +92,7 @@ export interface RenderedMarkdownDocument {
   headings: MarkdownHeadingItem[];
 }
 
-type MarkdownClassPreset = "default" | "detail";
+type MarkdownClassPreset = "default" | "detail" | "compact";
 
 type MarkdownTokenMap = Map<string, string>;
 
@@ -189,12 +189,45 @@ const MARKDOWN_CLASS_SETS: Record<MarkdownClassPreset, MarkdownClassSet> = {
     tableBodyCell: "px-3 py-2.5 align-top",
     image: "mt-7 mb-10 block h-auto max-h-[48vh] w-full max-w-[680px] rounded-xl bg-muted/20 object-contain sm:mt-9 sm:mb-12 sm:max-h-[56vh]",
   },
+  compact: {
+    h1: "mt-2 mb-1 text-[13px] font-semibold text-foreground",
+    h2: "mt-2 mb-1 text-xs font-semibold text-foreground",
+    h3: "mt-2 mb-1 text-xs font-semibold text-foreground",
+    h4: "mt-1.5 mb-1 text-xs font-medium text-foreground/95",
+    demotedHeading: "my-1.5 text-xs font-semibold text-foreground",
+    paragraph: "my-1.5 text-xs leading-5 text-muted-foreground break-words",
+    unorderedList: "my-1.5 list-disc space-y-1 pl-4 text-xs leading-5 text-muted-foreground",
+    unorderedListItem: "leading-5 break-words",
+    orderedList: "my-1.5 list-decimal space-y-1 pl-4 text-xs leading-5 text-muted-foreground marker:font-semibold marker:text-primary/80",
+    orderedListItem: "leading-5 break-words",
+    blockquote: "my-2 rounded-r-md border-l-2 border-primary/40 bg-muted/45 px-2.5 py-1.5 text-xs leading-5 text-muted-foreground",
+    quoteH1: "text-xs font-semibold text-foreground",
+    quoteH2: "text-xs font-semibold text-foreground",
+    quoteH3: "text-xs font-semibold text-foreground",
+    quoteH4: "text-xs font-medium text-foreground",
+    hr: "my-3 border-t border-border/60",
+    link: "text-primary underline decoration-primary/40 underline-offset-2 hover:text-primary/80",
+    appLink: "text-primary underline decoration-primary/40 underline-offset-2 hover:text-primary/80",
+    blockedLink: "text-foreground/85",
+    invalidLink: "text-muted-foreground",
+    codeBlock: "my-2 overflow-x-auto rounded-md bg-muted/70 px-2.5 py-2 text-[11px] leading-5 text-foreground/90",
+    inlineCode: "rounded bg-muted px-1 py-0.5 text-[11px] text-foreground",
+    tableWrap: "my-2 overflow-x-auto",
+    table: "w-full text-left text-xs border-collapse",
+    tableRow: "odd:bg-muted/20",
+    tableHeaderCell: "border border-border/60 bg-muted/60 px-2 py-1 font-semibold text-foreground",
+    tableBodyCell: "border border-border/60 px-2 py-1 align-top text-muted-foreground",
+    image: "my-2 block h-auto max-h-40 w-full rounded-lg object-contain",
+  },
 };
 
 const resolveMarkdownClassSet = (
   preset?: MarkdownClassPreset,
-): MarkdownClassSet =>
-  MARKDOWN_CLASS_SETS[preset === "detail" ? "detail" : "default"];
+): MarkdownClassSet => {
+  if (preset === "detail") return MARKDOWN_CLASS_SETS.detail;
+  if (preset === "compact") return MARKDOWN_CLASS_SETS.compact;
+  return MARKDOWN_CLASS_SETS.default;
+};
 
 const parseHostname = (url: string): string => {
   try {

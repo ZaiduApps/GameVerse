@@ -1,42 +1,58 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, BarChartBig, Clock3, Flame, Star, TrendingUp } from 'lucide-react';
+import { cache } from 'react';
+import {
+  ArrowRight,
+  ChevronDown,
+  Clock3,
+  Crown,
+  Flame,
+  Info,
+  Layers,
+  Medal,
+  Star,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react';
 
-import { trackedApiFetch } from '@/lib/api';
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
+import { trackedApiFetch } from '@/lib/api';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
 import { CATEGORY_PAGES, buildCategoryPath, categoryDisplayName } from '@/lib/category-pages';
 import { resolveGameName } from '@/lib/game-display-name';
-import { absoluteUrl, buildSeoDescription } from '@/lib/seo';
+import { getPreviewImageUrl } from '@/lib/image-preview';
+import {
+  DEFAULT_RANKING_LIMIT,
+  RANKING_LIMIT_OPTIONS,
+  RANKING_TABS,
+  buildRankingsHref,
+  buildRankingsJsonLd,
+  buildRankingsMetadata,
+  clampRankingLimit,
+  cleanRankingTags,
+  formatRankingDate,
+  getRankingGameHref,
+  getRankingTabMeta,
+  normalizeRankingTab,
+  serializeRankingJsonLd,
+  toRankingRow,
+  type RankingApiGame,
+  type RankingRow,
+  type RankingTab,
+} from '@/lib/rankings-page';
 import { getPublicSiteConfig } from '@/lib/site-config';
-import type { ApiGame } from '@/types';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 
 type RankingsPayload = {
   code?: number;
   data?: {
-    rating?: ApiGame[];
-    downloads?: ApiGame[];
-    latest?: ApiGame[];
-    hot?: ApiGame[];
+    rating?: RankingApiGame[];
+    downloads?: RankingApiGame[];
+    latest?: RankingApiGame[];
+    hot?: RankingApiGame[];
     updated_at?: string;
   };
-};
-
-type RankingRow = {
-  id: string;
-  pkg: string;
-  title: string;
-  imageUrl: string;
-  category: string;
-  rating?: number;
-  downloads?: string;
-  latestAt?: string;
-  isHot?: boolean;
 };
 
 type RankingsData = {
@@ -48,48 +64,23 @@ type RankingsData = {
   tags: string[];
 };
 
-type RankType = '评分' | '下载量' | '更新时间' | '热门状态';
-type RankingTab = 'rating' | 'downloads' | 'latest' | 'hot';
+type RankingsSearchParams = {
+  tag?: string;
+  limit?: string;
+  tab?: string;
+  showTags?: string;
+};
 
 const FALLBACK_ICON = '/favicon.ico';
+const RANKINGS_TIMEOUT_MS = 6000;
+const BASE_CATEGORY_TAGS = CATEGORY_PAGES.slice(0, 10).map((item) => item.name);
 
-function parseDownloadScore(raw: string | undefined): number {
-  const text = String(raw || '').trim();
-  if (!text) return 0;
-
-  const cleaned = text.replace(/,/g, '');
-  const yiMatch = cleaned.match(/^([\d.]+)\s*亿$/u);
-  if (yiMatch) return Number(yiMatch[1]) * 1e8;
-
-  const wanMatch = cleaned.match(/^([\d.]+)\s*万$/u);
-  if (wanMatch) return Number(wanMatch[1]) * 1e4;
-
-  const plain = Number(cleaned.replace(/[^\d.]/g, ''));
-  return Number.isFinite(plain) ? plain : 0;
-}
-
-function getGameHref(game: RankingRow): string {
-  const target = String(game.pkg || game.id || '').trim();
-  return target ? `/app/${encodeURIComponent(target)}` : '/app';
-}
-
-function toRow(game: ApiGame, index: number): RankingRow {
-  const tags = Array.isArray(game.tags)
-    ? game.tags.map((tag) => String(tag || '').trim()).filter(Boolean)
-    : [];
-
-  return {
-    id: String(game._id || `ranking-${index}`),
-    pkg: String(game.pkg || '').trim(),
-    title: resolveGameName(game) || '未命名游戏',
-    imageUrl: String(game.icon || '').trim() || FALLBACK_ICON,
-    category: tags[0] || '游戏',
-    rating: Number(game.star || 0),
-    downloads: String(game.download_count_show || '').trim(),
-    latestAt: String(game.latest_at || '').trim(),
-    isHot: Boolean((game as any).is_hot),
-  };
-}
+const TAB_ICONS: Record<RankingTab, typeof Flame> = {
+  hot: Flame,
+  downloads: TrendingUp,
+  rating: Star,
+  latest: Clock3,
+};
 
 function dedupeRows(rows: RankingRow[]): RankingRow[] {
   const map = new Map<string, RankingRow>();
@@ -101,59 +92,27 @@ function dedupeRows(rows: RankingRow[]): RankingRow[] {
   return Array.from(map.values());
 }
 
-function formatUpdatedTime(input: string): string {
-  const text = String(input || '').trim();
-  if (!text) return '未知';
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) return '未知';
-  return date.toLocaleString('zh-CN', { hour12: false });
+function mapApiRows(games: RankingApiGame[] | undefined, limit: number): RankingRow[] {
+  const list = Array.isArray(games) ? games : [];
+  return dedupeRows(
+    list.map((game, index) => {
+      const row = toRankingRow(game, index);
+      return {
+        ...row,
+        title: resolveGameName(game) || row.title,
+      };
+    }),
+  ).slice(0, limit);
 }
 
-function getRankTypeDesc(rankType: RankType): string {
-  if (rankType === '评分') return '按站内评分排序，适合优先看口碑。';
-  if (rankType === '下载量') return '按下载热度排序，快速看当前流行作品。';
-  if (rankType === '更新时间') return '按最近更新时间排序，发现近期活跃内容。';
-  return '按热门标识聚合，适合快速筛选站内重点游戏。';
-}
-
-function clampLimit(input: string | undefined, fallback = 10): number {
-  const value = Number(input || fallback);
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(50, Math.max(5, Math.floor(value)));
-}
-
-function normalizeTab(input: string | undefined): RankingTab {
-  const value = String(input || '').trim();
-  if (value === 'downloads' || value === 'latest' || value === 'hot') return value;
-  return 'rating';
-}
-
-function buildRankingsHrefWithState(input: {
-  tag?: string;
-  limit?: number;
-  tab?: RankingTab;
-  showTags?: boolean;
-}): string {
-  const params = new URLSearchParams();
-  const tag = String(input.tag || '').trim();
-  const limit = Number(input.limit || 0);
-  const tab = normalizeTab(input.tab);
-  if (tag) params.set('tag', tag);
-  if (Number.isFinite(limit) && limit > 0) params.set('limit', String(limit));
-  if (tab !== 'rating') params.set('tab', tab);
-  if (input.showTags) params.set('showTags', '1');
-  const query = params.toString();
-  return query ? `/rankings?${query}` : '/rankings';
-}
-
-async function getRankingsData(limit = 10, tag = ''): Promise<RankingsData> {
+const getRankingsData = cache(async (limit = DEFAULT_RANKING_LIMIT, tag = ''): Promise<RankingsData> => {
   const fallback: RankingsData = {
     rating: [],
     downloads: [],
     latest: [],
     hot: [],
     updatedAt: '',
-    tags: [],
+    tags: BASE_CATEGORY_TAGS,
   };
 
   try {
@@ -164,6 +123,8 @@ async function getRankingsData(limit = 10, tag = ''): Promise<RankingsData> {
     const res = await trackedApiFetch(`/game/rankings?${params.toString()}`, {
       cache: 'force-cache',
       next: { revalidate: 900 },
+      timeoutMs: RANKINGS_TIMEOUT_MS,
+      logKey: 'rankings-page',
     });
     if (!res.ok) return fallback;
 
@@ -175,337 +136,504 @@ async function getRankingsData(limit = 10, tag = ''): Promise<RankingsData> {
     const latestGames = Array.isArray(json?.data?.latest) ? json.data.latest : [];
     const hotGames = Array.isArray(json?.data?.hot) ? json.data.hot : [];
 
+    const liveTags = cleanRankingTags(
+      [...hotGames, ...downloadGames, ...ratingGames, ...latestGames].flatMap((row) =>
+        Array.isArray(row?.tags) ? row.tags : [],
+      ),
+      16,
+    );
+    const mergedTags = Array.from(new Set([...BASE_CATEGORY_TAGS, ...liveTags])).slice(0, 18);
+
     return {
-      rating: dedupeRows(ratingGames.map(toRow))
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-        .slice(0, limit),
-      downloads: dedupeRows(downloadGames.map(toRow))
-        .sort((a, b) => parseDownloadScore(b.downloads) - parseDownloadScore(a.downloads))
-        .slice(0, limit),
-      latest: dedupeRows(latestGames.map(toRow)).slice(0, limit),
-      hot: dedupeRows(hotGames.map(toRow)).slice(0, limit),
+      rating: mapApiRows(ratingGames, limit).sort((a, b) => b.ratingValue - a.ratingValue),
+      downloads: mapApiRows(downloadGames, limit).sort(
+        (a, b) => b.downloadsScore - a.downloadsScore,
+      ),
+      latest: mapApiRows(latestGames, limit),
+      hot: mapApiRows(hotGames, limit),
       updatedAt: String(json?.data?.updated_at || '').trim(),
-      tags: Array.from(
-        new Set(
-          [...ratingGames, ...downloadGames, ...latestGames, ...hotGames]
-            .flatMap((row) => (Array.isArray(row?.tags) ? row.tags : []))
-            .map((tag) => String(tag || '').trim())
-            .filter(Boolean),
-        ),
-      ).slice(0, 16),
+      tags: mergedTags,
     };
   } catch {
     return fallback;
   }
-}
+});
 
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ tag?: string; limit?: string; tab?: string; showTags?: string }>;
+  searchParams: Promise<RankingsSearchParams>;
 }): Promise<Metadata> {
-  const config = await getPublicSiteConfig(300);
   const params = await searchParams;
   const activeTag = String(params?.tag || '').trim();
-  const activeTab = normalizeTab(params?.tab);
+  const activeLimit = clampRankingLimit(params?.limit, DEFAULT_RANKING_LIMIT);
+  const activeTab = normalizeRankingTab(params?.tab);
   const hasParamPage = Boolean(
     activeTag ||
       String(params?.limit || '').trim() ||
       String(params?.tab || '').trim() ||
       String(params?.showTags || '').trim(),
   );
-  const siteName = String(config?.basic?.site_name || 'APKScc').trim();
-  const tabLabel =
-    activeTab === 'downloads'
-      ? '热度榜'
-      : activeTab === 'latest'
-      ? '更新榜'
-      : activeTab === 'hot'
-      ? '热门榜'
-      : '评分榜';
-  const title = activeTag
-    ? `${siteName} ${activeTag} ${tabLabel}`
-    : `${siteName} 热门安卓游戏排行榜`;
-  const description = activeTag
-    ? buildSeoDescription(
-        `查看 ${siteName} ${activeTag} 相关游戏${tabLabel}`,
-        [
-          '快速筛选高评分、热门下载与近期更新作品',
-          '页面汇总版本、分类标签、资源入口和详情页链接，帮助比较同题材安卓游戏的下载价值与活跃度',
-          '适合继续查看 APK 信息、截图、更新时间、玩家社区反馈、版本变化和同类作品比较',
-        ],
-      )
-    : buildSeoDescription(
-        `查看 ${siteName} 热门安卓游戏排行榜`,
-        [
-          '按评分榜、下载热度、近期更新和热门作品整理安卓游戏',
-          '支持标签筛选并跳转详情页查看 APK 版本、更新时间、截图素材、资源入口和社区反馈',
-          '适合快速发现近期活跃、口碑较高、下载热度上升的国际服手游和精品安卓应用，并继续查看安装前需要核对的版本信息、资源入口和玩家反馈',
-        ],
-      );
-  const shareImage = String(config?.basic?.share_image || '').trim();
 
+  const [config, rankingData] = await Promise.all([
+    getPublicSiteConfig(300),
+    getRankingsData(activeLimit, activeTag),
+  ]);
+  const siteName = String(config?.basic?.site_name || 'APKScc').trim() || 'APKScc';
+  const shareImage = String(config?.basic?.share_image || '').trim();
+  const hasData =
+    rankingData.hot.length > 0 ||
+    rankingData.downloads.length > 0 ||
+    rankingData.rating.length > 0 ||
+    rankingData.latest.length > 0;
+
+  return buildRankingsMetadata({
+    siteName,
+    shareImage,
+    activeTag,
+    activeTab,
+    hasParamPage,
+    hasData,
+  });
+}
+
+function getPrimaryMetricBadge(row: RankingRow, tab: RankingTab): {
+  label: string;
+  toneClass: string;
+} {
+  if (tab === 'downloads') {
+    return {
+      label: row.downloadsText ? `下载 ${row.downloadsText}` : row.ratingText ? `评分 ${row.ratingText}` : '热门下载',
+      toneClass: 'border-tone-blue/30 bg-tone-blue/10 text-tone-blue',
+    };
+  }
+  if (tab === 'rating') {
+    return {
+      label: row.ratingText ? `${row.ratingText} 分` : '高分推荐',
+      toneClass: 'border-tone-amber/35 bg-tone-amber/10 text-tone-amber',
+    };
+  }
+  if (tab === 'latest') {
+    return {
+      label: row.latestDateText || '近期更新',
+      toneClass: 'border-tone-cyan/30 bg-tone-cyan/10 text-tone-cyan',
+    };
+  }
   return {
-    title: { absolute: title },
-    description,
-    robots: {
-      index: !hasParamPage,
-      follow: !hasParamPage,
-      googleBot: {
-        index: !hasParamPage,
-        follow: !hasParamPage,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-        'max-video-preview': -1,
-      },
-    },
-    alternates: {
-      canonical: '/rankings',
-      languages: {
-        'zh-CN': '/rankings',
-        'x-default': '/rankings',
-      },
-    },
-    openGraph: {
-      title,
-      description,
-      url: absoluteUrl('/rankings'),
-      siteName,
-      type: 'website',
-      locale: 'zh_CN',
-      images: shareImage ? [shareImage] : [],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: shareImage ? [shareImage] : [],
-    },
+    label: row.downloadsText
+      ? row.downloadsText
+      : row.ratingText
+        ? `${row.ratingText} 分`
+        : row.isHot
+          ? '站内精选'
+          : '热门推荐',
+    toneClass: 'border-tone-red/30 bg-tone-red/10 text-tone-red',
   };
+}
+
+function PodiumCard({
+  row,
+  rank,
+  tab,
+}: {
+  row: RankingRow;
+  rank: 1 | 2 | 3;
+  tab: RankingTab;
+}) {
+  const href = getRankingGameHref(row);
+  const iconSrc = getPreviewImageUrl(row.imageUrl, 160) || FALLBACK_ICON;
+  const metric = getPrimaryMetricBadge(row, tab);
+
+  const podiumStyles = {
+    1: {
+      orderClass: 'md:order-2 md:-mt-1',
+      topBarClass: 'bg-tone-amber',
+      rankTextClass: 'text-tone-amber',
+      cornerClass: 'border-tone-amber/60',
+      badgeLabel: 'TOP 01',
+      Icon: Crown,
+    },
+    2: {
+      orderClass: 'md:order-1',
+      topBarClass: 'bg-tone-blue',
+      rankTextClass: 'text-tone-blue',
+      cornerClass: 'border-tone-blue/50',
+      badgeLabel: 'TOP 02',
+      Icon: Medal,
+    },
+    3: {
+      orderClass: 'md:order-3',
+      topBarClass: 'bg-tone-red',
+      rankTextClass: 'text-tone-red',
+      cornerClass: 'border-tone-red/50',
+      badgeLabel: 'TOP 03',
+      Icon: Medal,
+    },
+  }[rank];
+
+  const RankIcon = podiumStyles.Icon;
+
+  return (
+    <article
+      className={cn(
+        'group relative overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-sm transition-colors [@media(hover:hover)]:hover:border-primary/45',
+        podiumStyles.orderClass,
+      )}
+    >
+      <div className={cn('absolute inset-x-0 top-0 h-0.5', podiumStyles.topBarClass)} aria-hidden="true" />
+      <span
+        className={cn('pointer-events-none absolute right-2.5 top-2.5 h-3 w-3 border-r-2 border-t-2', podiumStyles.cornerClass)}
+        aria-hidden="true"
+      />
+      <span
+        className={cn('pointer-events-none absolute bottom-2.5 left-2.5 h-3 w-3 border-b-2 border-l-2', podiumStyles.cornerClass)}
+        aria-hidden="true"
+      />
+
+      <div className="flex items-center justify-between gap-2">
+        <div className={cn('inline-flex items-center gap-1.5 font-mono text-xs font-bold tracking-wider', podiumStyles.rankTextClass)}>
+          <RankIcon className="h-4 w-4" aria-hidden="true" />
+          <span>{podiumStyles.badgeLabel}</span>
+        </div>
+        <span className={cn('rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums', metric.toneClass)}>
+          {metric.label}
+        </span>
+      </div>
+
+      <div className="mt-4 flex items-start gap-3.5">
+        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted">
+          <Image
+            src={iconSrc}
+            alt={`${row.title} 图标`}
+            width={64}
+            height={64}
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h2 className="min-w-0 flex-1 truncate text-base font-bold text-foreground">
+              <Link
+                href={href}
+                prefetch={false}
+                className="after:absolute after:inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [@media(hover:hover)]:group-hover:text-primary"
+              >
+                {row.title}
+              </Link>
+            </h2>
+            {row.region ? (
+              <span className="shrink-0 rounded border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                {row.region}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            {row.tags.map((tag) => (
+              <span key={`${row.id}-${tag}`} className="rounded-full bg-muted px-2 py-0.5">
+                {tag}
+              </span>
+            ))}
+            {row.ratingText && tab !== 'rating' ? (
+              <span className="inline-flex items-center gap-0.5 font-semibold text-foreground tabular-nums">
+                <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" aria-hidden="true" />
+                {row.ratingText}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <p className="mt-3 line-clamp-1 text-xs leading-5 text-muted-foreground">
+        {row.summary || '查看最新版本记录、截图与可用下载渠道'}
+      </p>
+
+      <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2.5 text-xs text-muted-foreground">
+        <span className="tabular-nums">
+          {row.latestDateText ? `更新 ${row.latestDateText}` : row.version ? `v${row.version}` : '已收录'}
+        </span>
+        <span className="inline-flex items-center gap-1 font-semibold text-primary">
+          进入详情
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      </div>
+    </article>
+  );
+}
+
+function RankingListRow({
+  row,
+  rank,
+  tab,
+}: {
+  row: RankingRow;
+  rank: number;
+  tab: RankingTab;
+}) {
+  const href = getRankingGameHref(row);
+  const iconSrc = getPreviewImageUrl(row.imageUrl, 128) || FALLBACK_ICON;
+  const metric = getPrimaryMetricBadge(row, tab);
+  const rankLabel = String(rank).padStart(2, '0');
+
+  return (
+    <li className="group relative [contain-intrinsic-size:auto_76px] [content-visibility:auto]">
+      <Link
+        href={href}
+        prefetch={false}
+        className="flex items-center gap-3 px-4 py-3.5 transition-colors sm:gap-4 sm:px-5 [@media(hover:hover)]:hover:bg-muted/40"
+      >
+        <span className="w-7 shrink-0 text-center font-mono text-sm font-bold tabular-nums text-muted-foreground">
+          {rankLabel}
+        </span>
+        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted">
+          <Image
+            src={iconSrc}
+            alt={`${row.title} 图标`}
+            width={48}
+            height={48}
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="max-w-full truncate text-sm font-semibold text-foreground [@media(hover:hover)]:group-hover:text-primary sm:text-base">
+              {row.title}
+            </span>
+            {row.region ? (
+              <span className="rounded border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {row.region}
+              </span>
+            ) : null}
+            {row.tags.map((tag) => (
+              <span
+                key={`${row.id}-row-${tag}`}
+                className="hidden rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground sm:inline-flex"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+          <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+            {row.summary || '点击查看 APK 版本、截图与社区讨论'}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+          {row.ratingText && tab !== 'rating' ? (
+            <span className="hidden items-center gap-1 text-xs font-semibold text-foreground tabular-nums md:inline-flex">
+              <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" aria-hidden="true" />
+              {row.ratingText}
+            </span>
+          ) : null}
+          {row.latestDateText && tab !== 'latest' ? (
+            <span className="hidden text-xs text-muted-foreground tabular-nums lg:inline">
+              {row.latestDateText}
+            </span>
+          ) : null}
+          <span className={cn('rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums', metric.toneClass)}>
+            {metric.label}
+          </span>
+          <ArrowRight className="h-4 w-4 text-muted-foreground transition-colors [@media(hover:hover)]:group-hover:text-primary" aria-hidden="true" />
+        </div>
+      </Link>
+    </li>
+  );
 }
 
 export default async function RankingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tag?: string; limit?: string; tab?: string; showTags?: string }>;
+  searchParams: Promise<RankingsSearchParams>;
 }) {
   const params = await searchParams;
   const activeTag = String(params?.tag || '').trim();
-  const activeLimit = clampLimit(params?.limit, 10);
-  const activeTab = normalizeTab(params?.tab);
+  const activeLimit = clampRankingLimit(params?.limit, DEFAULT_RANKING_LIMIT);
+  const activeTab = normalizeRankingTab(params?.tab);
   const showAllTags = String(params?.showTags || '') === '1';
 
-  const rankingData = await getRankingsData(activeLimit, activeTag);
-  const sortedByRating = rankingData.rating;
-  const sortedByDownloads = rankingData.downloads;
-  const sortedByLatest = rankingData.latest;
-  const sortedByHot = rankingData.hot;
-  const tagOptions = rankingData.tags;
-  const visibleTags = showAllTags ? tagOptions : tagOptions.slice(0, 8);
-  const updatedAtText = formatUpdatedTime(rankingData.updatedAt);
+  const [config, rankingData] = await Promise.all([
+    getPublicSiteConfig(300),
+    getRankingsData(activeLimit, activeTag),
+  ]);
+  const siteName = String(config?.basic?.site_name || 'APKScc').trim() || 'APKScc';
 
-  const rankingsJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'CollectionPage',
-    name: 'APKScc 热门安卓游戏排行榜',
-    description: '按评分与下载热度整理的热门安卓游戏排行榜。',
-    inLanguage: 'zh-CN',
-    url: absoluteUrl('/rankings'),
-    mainEntity: {
-      '@type': 'ItemList',
-      itemListOrder: 'https://schema.org/ItemListOrderDescending',
-      numberOfItems: sortedByRating.length,
-      itemListElement: sortedByRating.map((game, index) => ({
-        '@type': 'ListItem',
-        position: index + 1,
-        url: absoluteUrl(getGameHref(game)),
-        name: game.title,
-      })),
-    },
+  const boardMap: Record<RankingTab, RankingRow[]> = {
+    hot: rankingData.hot,
+    downloads: rankingData.downloads,
+    rating: rankingData.rating,
+    latest: rankingData.latest,
   };
+  const currentRows = boardMap[activeTab] ?? rankingData.hot;
+  const currentTabMeta = getRankingTabMeta(activeTab);
+  const podiumRows = currentRows.slice(0, 3);
+  const restRows = currentRows.slice(3);
+  const otherTabs = RANKING_TABS.filter((item) => item.id !== activeTab);
 
-  const renderTable = (games: RankingRow[], rankType: RankType) => (
-    <>
-    <div className="md:hidden space-y-3">
-      {games.map((game, index) => (
-        <Link
-          key={`${game.id}-mobile`}
-          href={getGameHref(game)}
-          prefetch={false}
-          className={`flex items-center gap-3 rounded-xl border p-3 transition-colors hover:border-primary/40 hover:bg-primary/5 ${index === 0 ? 'bg-primary/5 border-primary/30' : 'bg-card'}`}
-        >
-          <div className="w-7 text-center text-sm font-semibold text-primary">#{index + 1}</div>
-          <Image
-            src={game.imageUrl}
-            alt={game.title}
-            width={40}
-            height={40}
-            className="rounded-md object-cover"
-            data-ai-hint={`game icon ${game.title}`}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-1 font-semibold text-foreground">{game.title}</p>
-            <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline" className="h-5 px-2">{game.category}</Badge>
-              {rankType === '评分' ? <Badge variant="outline" className="h-5 px-2">评分 {game.rating || 'N/A'}</Badge> : null}
-              {rankType === '下载量' ? <Badge variant="outline" className="h-5 px-2">下载 {game.downloads || '--'}</Badge> : null}
-              {rankType === '更新时间' ? <Badge variant="outline" className="h-5 px-2">{formatUpdatedTime(game.latestAt || '')}</Badge> : null}
-              {rankType === '热门状态' ? <Badge variant="outline" className="h-5 px-2">{game.isHot ? '热门' : '--'}</Badge> : null}
-            </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-        </Link>
-      ))}
-      {games.length === 0 ? (
-        <div className="rounded-xl border bg-card p-4 text-center text-sm text-muted-foreground">
-          当前筛选暂无数据，
-          <Link href="/rankings" prefetch={false} className="ml-1 font-semibold text-primary hover:underline">
-            回到默认榜单
-          </Link>
-        </div>
-      ) : null}
-    </div>
-    <div className="hidden md:block">
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-[50px]">排名</TableHead>
-          <TableHead>游戏名称</TableHead>
-          <TableHead className="hidden md:table-cell">类型</TableHead>
-          <TableHead className="text-right">{rankType}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {games[0] ? (
-          <TableRow key={`${games[0].id}-top`} className="bg-primary/5">
-            <TableCell className="font-semibold text-primary">#1</TableCell>
-            <TableCell>
-              <Link href={getGameHref(games[0])} prefetch={false} className="group flex items-center gap-3">
-                <Image
-                  src={games[0].imageUrl}
-                  alt={games[0].title}
-                  width={40}
-                  height={40}
-                  className="rounded-md object-cover ring-2 ring-primary/20"
-                  data-ai-hint={`game icon ${games[0].title}`}
-                />
-                <div className="min-w-0">
-                  <p className="line-clamp-1 font-semibold transition-colors group-hover:text-primary">{games[0].title}</p>
-                  <p className="text-xs text-muted-foreground">{getRankTypeDesc(rankType)}</p>
-                </div>
-              </Link>
-            </TableCell>
-            <TableCell className="hidden md:table-cell">
-              <Badge variant="outline">{games[0].category}</Badge>
-            </TableCell>
-            <TableCell className="text-right">
-              {rankType === '评分' ? (
-                <div className="flex items-center justify-end">
-                  <Star className="mr-1 h-4 w-4 fill-yellow-400 text-yellow-400" />
-                  {games[0].rating || 'N/A'}
-                </div>
-              ) : rankType === '更新时间' ? (
-                <span>{formatUpdatedTime(games[0].latestAt || '')}</span>
-              ) : rankType === '热门状态' ? (
-                games[0].isHot ? <span className="text-[#b71211]">热门</span> : '--'
-              ) : (
-                games[0].downloads || '--'
-              )}
-            </TableCell>
-          </TableRow>
-        ) : null}
-        {games.slice(1).map((game, index) => (
-          <TableRow key={game.id} className="transition-colors hover:bg-muted/50">
-            <TableCell className="font-medium">{index + 2}</TableCell>
-            <TableCell>
-              <Link href={getGameHref(game)} prefetch={false} className="group flex items-center gap-3">
-                <Image
-                  src={game.imageUrl}
-                  alt={game.title}
-                  width={40}
-                  height={40}
-                  className="rounded-md object-cover"
-                  data-ai-hint={`game icon ${game.title}`}
-                />
-                <span className="font-semibold transition-colors group-hover:text-primary">{game.title}</span>
-              </Link>
-            </TableCell>
-            <TableCell className="hidden md:table-cell">
-              <Badge variant="outline">{game.category}</Badge>
-            </TableCell>
-            <TableCell className="text-right">
-              {rankType === '评分' ? (
-                <div className="flex items-center justify-end">
-                  <Star className="mr-1 h-4 w-4 fill-yellow-400 text-yellow-400" />
-                  {game.rating || 'N/A'}
-                </div>
-              ) : rankType === '更新时间' ? (
-                <span>{formatUpdatedTime(game.latestAt || '')}</span>
-              ) : rankType === '热门状态' ? (
-                game.isHot ? <span className="text-[#b71211]">热门</span> : '--'
-              ) : (
-                game.downloads || '--'
-              )}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-    </div>
-    </>
-  );
+  const tagOptions = rankingData.tags;
+  const visibleTags = showAllTags ? tagOptions : tagOptions.slice(0, 10);
+  const updatedDateText = formatRankingDate(rankingData.updatedAt) || '每日更新';
+
+  const rankingsJsonLd = buildRankingsJsonLd({
+    siteName,
+    tabLabel: currentTabMeta.label,
+    rows: currentRows,
+  });
 
   return (
-    <div className="fade-in space-y-8">
+    <div className="space-y-6">
       <Breadcrumbs items={[BREADCRUMB_ROOT, { name: '排行榜', href: '/rankings' }]} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(rankingsJsonLd) }} />
-      <section className="rounded-2xl border border-border/70 bg-card p-6 shadow-sm">
-        <div className="mb-4 flex items-center">
-          <BarChartBig className="mr-3 h-6 w-6 text-tone-blue" />
-          <h1 className="text-xl font-semibold text-foreground">游戏排行榜</h1>
-        </div>
-        <p className="text-muted-foreground">查看热门与高评分游戏，了解本周受欢迎的安卓作品、下载趋势与代表玩法。</p>
-        <div className="mt-4 grid gap-4 text-sm text-muted-foreground md:grid-cols-3">
-          <div className="rounded-xl border bg-background/70 p-4">
-            <p className="font-semibold text-foreground">榜单说明</p>
-            <p className="mt-2">本页聚合近期热门安卓游戏，适合想快速筛选高热度与高口碑作品的用户。</p>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeRankingJsonLd(rankingsJsonLd) }}
+      />
+
+      <section className="relative overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-sm sm:p-6">
+        <div
+          className={cn('absolute inset-x-0 top-0 h-0.5', currentTabMeta.accentBarClass)}
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border)/0.3)_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border)/0.3)_1px,transparent_1px)] bg-[size:28px_28px] opacity-40"
+          aria-hidden="true"
+        />
+        <span
+          className="pointer-events-none absolute left-3 top-3 h-3 w-3 border-l-2 border-t-2 border-primary/50"
+          aria-hidden="true"
+        />
+        <span
+          className="pointer-events-none absolute right-3 top-3 h-3 w-3 border-r-2 border-t-2 border-primary/50"
+          aria-hidden="true"
+        />
+
+        <div className="relative space-y-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary shadow-sm">
+                  <Trophy className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                  {siteName} 游戏排行榜
+                  {activeTag ? ` · ${activeTag}` : ''}
+                </h1>
+              </div>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+                实时聚合高人气国际服、二次元与精品安卓手游榜单，当前查看「{currentTabMeta.label}」
+                {activeTag ? `（题材：${activeTag}）` : ''}。
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-3 py-1.5 font-medium text-muted-foreground tabular-nums">
+                <Clock3 className="h-3.5 w-3.5 text-tone-cyan" aria-hidden="true" />
+                同步 {updatedDateText}
+              </span>
+              <div className="inline-flex items-center rounded-full border border-border/70 bg-background/90 p-0.5">
+                {RANKING_LIMIT_OPTIONS.map((size) => {
+                  const active = activeLimit === size;
+                  return (
+                    <Link
+                      key={size}
+                      href={buildRankingsHref({
+                        tag: activeTag,
+                        limit: size,
+                        tab: activeTab,
+                        showTags: showAllTags,
+                      })}
+                      prefetch={false}
+                      className={cn(
+                        'rounded-full px-2.5 py-1 font-semibold tabular-nums transition-colors',
+                        active
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Top {size}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <div className="rounded-xl border bg-background/70 p-4">
-            <p className="font-semibold text-foreground">排名逻辑</p>
-            <p className="mt-2">评分榜优先参考站内评分，热度榜优先参考下载量展示数据，帮助你区分口碑与流行度。</p>
-          </div>
-          <div className="rounded-xl border bg-background/70 p-4">
-            <p className="font-semibold text-foreground">更新时间</p>
-            <p className="mt-2">榜单数据每日聚合更新，最近刷新时间：{updatedAtText}。</p>
-          </div>
-        </div>
-        <div className="mt-5 rounded-xl border bg-background/70 p-4">
-          <p className="text-sm font-semibold text-foreground">按标签筛选榜单</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+
+          <nav aria-label="排行榜维度切换" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {RANKING_TABS.map((item) => {
+              const Icon = TAB_ICONS[item.id];
+              const isActive = item.id === activeTab;
+              const boardCount = boardMap[item.id].length;
+              return (
+                <Link
+                  key={item.id}
+                  href={buildRankingsHref({
+                    tag: activeTag,
+                    limit: activeLimit,
+                    tab: item.id,
+                    showTags: showAllTags,
+                  })}
+                  prefetch={false}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-3.5 py-2.5 transition-colors',
+                    isActive
+                      ? item.activeTabClass
+                      : 'border-border/70 bg-background/85 text-foreground hover:border-primary/40',
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                    <Icon
+                      className={cn('h-4 w-4 shrink-0', isActive ? item.accentTextClass : 'text-muted-foreground')}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-xs font-bold tabular-nums opacity-75">
+                    {boardCount}
+                  </span>
+                  {isActive ? (
+                    <span className={cn('absolute inset-x-0 bottom-0 h-0.5', item.accentBarClass)} aria-hidden="true" />
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3.5">
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              题材筛选
+            </span>
             <Link
-              href={buildRankingsHrefWithState({ limit: activeLimit, tab: activeTab, showTags: showAllTags })}
+              href={buildRankingsHref({ limit: activeLimit, tab: activeTab, showTags: showAllTags })}
               prefetch={false}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
                 !activeTag
                   ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
-              }`}
+                  : 'border-border/70 bg-background/85 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+              )}
             >
-              全部
+              全部题材
             </Link>
             {visibleTags.map((tag) => {
-              const href = buildRankingsHrefWithState({ tag, limit: activeLimit, tab: activeTab, showTags: showAllTags });
               const active = activeTag === tag;
               return (
                 <Link
                   key={tag}
-                  href={href}
+                  href={buildRankingsHref({
+                    tag,
+                    limit: activeLimit,
+                    tab: activeTab,
+                    showTags: showAllTags,
+                  })}
                   prefetch={false}
-                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
                     active
                       ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                  }`}
+                      : 'border-border/70 bg-background/85 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                  )}
                 >
                   {tag}
                 </Link>
@@ -513,239 +641,181 @@ export default async function RankingsPage({
             })}
             {activeTag ? (
               <Link
-                href={buildRankingsHrefWithState({ limit: activeLimit, tab: activeTab, showTags: showAllTags })}
+                href={buildRankingsHref({ limit: activeLimit, tab: activeTab, showTags: showAllTags })}
                 prefetch={false}
-                className="rounded-full border border-[#b71211]/40 bg-[#b71211]/5 px-3 py-1 text-xs font-semibold text-[#b71211]"
+                className="rounded-full border border-tone-red/40 bg-tone-red/10 px-3 py-1 text-xs font-semibold text-tone-red"
               >
                 清空筛选
               </Link>
             ) : null}
-            {tagOptions.length > 8 ? (
+            {tagOptions.length > 10 ? (
               <Link
-                href={buildRankingsHrefWithState({ tag: activeTag, limit: activeLimit, tab: activeTab, showTags: !showAllTags })}
+                href={buildRankingsHref({
+                  tag: activeTag,
+                  limit: activeLimit,
+                  tab: activeTab,
+                  showTags: !showAllTags,
+                })}
                 prefetch={false}
-                className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                className="rounded-full border border-border/70 bg-background/85 px-3 py-1 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground"
               >
-                {showAllTags ? '收起标签' : `展开更多 (${tagOptions.length})`}
+                {showAllTags ? '收起标签' : `展开 (${tagOptions.length})`}
               </Link>
             ) : null}
           </div>
-          {activeTag ? (
-            <p className="mt-3 text-xs text-muted-foreground">当前筛选：{activeTag}</p>
-          ) : (
-            <p className="mt-3 text-xs text-muted-foreground">当前筛选：全部标签</p>
-          )}
-          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            {[10, 20, 30].map((size) => {
-              const href = buildRankingsHrefWithState({ tag: activeTag, limit: size, tab: activeTab, showTags: showAllTags });
-              const active = activeLimit === size;
-              return (
-                <Link
-                  key={size}
-                  href={href}
-                  prefetch={false}
-                  className={`rounded-full border px-3 py-1 font-semibold ${
-                    active
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                  }`}
-                >
-                  每榜 {size} 条
-                </Link>
-              );
-            })}
+        </div>
+      </section>
+
+      {currentRows.length > 0 ? (
+        <section aria-label={currentTabMeta.label} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            {podiumRows.map((row, index) => (
+              <PodiumCard
+                key={`${activeTab}-podium-${row.id}`}
+                row={row}
+                rank={(index + 1) as 1 | 2 | 3}
+                tab={activeTab}
+              />
+            ))}
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            当前数据量：评分 {sortedByRating.length} / 下载 {sortedByDownloads.length} / 更新 {sortedByLatest.length} / 热门 {sortedByHot.length}
-          </p>
-        </div>
-      </section>
 
-      <section className="-mt-2">
-        <div className="flex flex-wrap gap-2">
-          {[
-            { value: 'rating', label: '评分榜' },
-            { value: 'downloads', label: '热度榜' },
-            { value: 'latest', label: '更新榜' },
-            { value: 'hot', label: '热门榜' },
-          ].map((item) => {
-            const isActive = activeTab === item.value;
-            return (
-              <Link
-                key={item.value}
-                href={buildRankingsHrefWithState({ tag: activeTag, limit: activeLimit, tab: item.value as RankingTab, showTags: showAllTags })}
-                prefetch={false}
-                className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${
-                  isActive
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      <Tabs defaultValue={activeTab} className="w-full">
-        <TabsList className="mb-6 grid w-full grid-cols-2 md:grid-cols-4 md:w-full">
-          <TabsTrigger value="rating" className="btn-interactive">
-            <Star size={16} className="mr-2" />评分榜
-          </TabsTrigger>
-          <TabsTrigger value="downloads" className="btn-interactive">
-            <TrendingUp size={16} className="mr-2" />热度榜
-          </TabsTrigger>
-          <TabsTrigger value="latest" className="btn-interactive">
-            <Clock3 size={16} className="mr-2" />更新榜
-          </TabsTrigger>
-          <TabsTrigger value="hot" className="btn-interactive">
-            <Flame size={16} className="mr-2" />热门榜
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="rating">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Star className="mr-2 h-5 w-5 fill-yellow-400 text-yellow-400" />
-                评分排行榜
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">优先展示评分较高的游戏，适合先看口碑。</p>
-            </CardHeader>
-            <CardContent>
-              {sortedByRating.length > 0 ? (
-                renderTable(sortedByRating, '评分')
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  暂无可展示数据，
-                  <Link href="/rankings" prefetch={false} className="font-semibold text-primary hover:underline">
-                    回到默认榜单
-                  </Link>
-                  。
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="downloads">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <TrendingUp className="mr-2 h-5 w-5 text-red-500" />
-                热门下载榜
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">按下载热度排序，快速发现当前流行作品。</p>
-            </CardHeader>
-            <CardContent>
-              {sortedByDownloads.length > 0 ? (
-                renderTable(sortedByDownloads, '下载量')
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  暂无可展示数据，
-                  <Link href="/rankings" prefetch={false} className="font-semibold text-primary hover:underline">
-                    回到默认榜单
-                  </Link>
-                  。
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="latest">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Clock3 className="mr-2 h-5 w-5 text-[#005e9f]" />
-                最近更新榜
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">按最近更新时间排序，适合关注近期活跃更新。</p>
-            </CardHeader>
-            <CardContent>
-              {sortedByLatest.length > 0 ? (
-                renderTable(sortedByLatest, '更新时间')
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  暂无可展示数据，
-                  <Link href="/rankings" prefetch={false} className="font-semibold text-primary hover:underline">
-                    回到默认榜单
-                  </Link>
-                  。
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="hot">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Flame className="mr-2 h-5 w-5 text-[#b71211]" />
-                站内热门榜
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">按热门标识聚合，快速查看站内重点游戏。</p>
-            </CardHeader>
-            <CardContent>
-              {sortedByHot.length > 0 ? (
-                renderTable(sortedByHot, '热门状态')
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  暂无可展示数据，
-                  <Link href="/rankings" prefetch={false} className="font-semibold text-primary hover:underline">
-                    回到默认榜单
-                  </Link>
-                  。
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      <section className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>如何使用这份排行榜</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-muted-foreground">
-            <p>如果你更看重玩法口碑，可以先看评分榜，再进入详情页核对标签、版本、文件大小与更新时间。</p>
-            <p>如果你想快速找到当前受欢迎的作品，可以先看热度榜，再结合分类和简介判断是否适合自己。</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>编辑建议</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-muted-foreground">
-            <p>榜单页适合做第一轮筛选，真正下载前仍建议进入详情页查看版本、截图、社区讨论和安装提示。</p>
-            <p>如果你偏爱某一题材，可以优先关注榜单中的类型标签，再延伸浏览同类推荐和相关资讯内容。</p>
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="mt-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>按分类浏览</CardTitle>
-            <p className="text-sm text-muted-foreground">换个角度挑游戏：按题材进入分类页，查看该分类下的完整列表。</p>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-2">
-              {CATEGORY_PAGES.slice(0, 12).map((item) => (
-                <Link
-                  key={item.slug}
-                  href={buildCategoryPath(item.slug)}
-                  className="inline-flex min-h-9 items-center rounded-full border border-border/70 bg-card px-3 text-sm text-muted-foreground transition-colors [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:text-primary"
-                >
-                  {categoryDisplayName(item.name)}
-                </Link>
+          {restRows.length > 0 ? (
+            <ol className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
+              {restRows.map((row, index) => (
+                <RankingListRow
+                  key={`${activeTab}-row-${row.id}`}
+                  row={row}
+                  rank={index + 4}
+                  tab={activeTab}
+                />
               ))}
+            </ol>
+          ) : null}
+        </section>
+      ) : (
+        <section className="rounded-2xl border border-dashed border-border bg-card p-8 text-center shadow-sm">
+          <p className="text-base font-semibold text-foreground">当前筛选条件下暂无榜单数据</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            可以切换其它榜单维度，或回到默认全部题材榜单查看推荐游戏。
+          </p>
+          <Link
+            href="/rankings"
+            prefetch={false}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground"
+          >
+            回到默认排行榜
+          </Link>
+        </section>
+      )}
+
+      <section aria-label="其它榜单速览" className="grid gap-4 lg:grid-cols-3">
+        {otherTabs.map((tabItem) => {
+          const TabIcon = TAB_ICONS[tabItem.id];
+          const previewRows = boardMap[tabItem.id].slice(0, 3);
+          return (
+            <div
+              key={`preview-${tabItem.id}`}
+              className="relative overflow-hidden rounded-2xl border border-border/60 bg-card p-4 shadow-sm"
+            >
+              <div className={cn('absolute inset-x-0 top-0 h-0.5', tabItem.accentBarClass)} aria-hidden="true" />
+              <div className="flex items-center justify-between gap-2 pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <TabIcon className={cn('h-4 w-4', tabItem.accentTextClass)} aria-hidden="true" />
+                  {tabItem.label}
+                </h2>
+                <Link
+                  href={buildRankingsHref({ tag: activeTag, limit: activeLimit, tab: tabItem.id })}
+                  prefetch={false}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  查看全部
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+              </div>
+              {previewRows.length > 0 ? (
+                <ol className="divide-y divide-border/50 border-t border-border/50">
+                  {previewRows.map((row, idx) => {
+                    const metric = getPrimaryMetricBadge(row, tabItem.id);
+                    const iconSrc = getPreviewImageUrl(row.imageUrl, 96) || FALLBACK_ICON;
+                    return (
+                      <li key={`${tabItem.id}-preview-${row.id}`}>
+                        <Link
+                          href={getRankingGameHref(row)}
+                          prefetch={false}
+                          className="group flex items-center gap-2.5 py-2.5 transition-colors [@media(hover:hover)]:hover:text-primary"
+                        >
+                          <span className="w-5 shrink-0 font-mono text-xs font-bold tabular-nums text-muted-foreground">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <Image
+                            src={iconSrc}
+                            alt={`${row.title} 图标`}
+                            width={32}
+                            height={32}
+                            decoding="async"
+                            className="h-8 w-8 shrink-0 rounded-lg border border-border/60 object-cover"
+                          />
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground [@media(hover:hover)]:group-hover:text-primary">
+                            {row.title}
+                          </span>
+                          <span className="shrink-0 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                            {metric.label}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <p className="border-t border-border/50 pt-3 text-xs text-muted-foreground">暂无数据</p>
+              )}
             </div>
-          </CardContent>
-        </Card>
+          );
+        })}
+      </section>
+
+      <section className="rounded-2xl border border-border/60 bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-foreground">按分类浏览完整游戏</h2>
+          <div className="flex items-center gap-3 text-xs font-semibold text-primary">
+            <Link href="/app" prefetch={false} className="hover:underline">
+              进入游戏库
+            </Link>
+            <Link href="/updates" prefetch={false} className="hover:underline">
+              近 7 天更新榜
+            </Link>
+          </div>
+        </div>
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          {CATEGORY_PAGES.slice(0, 12).map((item) => (
+            <Link
+              key={item.slug}
+              href={buildCategoryPath(item.slug)}
+              prefetch={false}
+              className="inline-flex min-h-9 items-center rounded-full border border-border/70 bg-background/80 px-3.5 text-sm text-muted-foreground transition-colors [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:text-primary"
+            >
+              {categoryDisplayName(item.name)}
+            </Link>
+          ))}
+        </div>
+
+        <details className="group mt-5 border-t border-border/60 pt-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
+            <span className="inline-flex items-center gap-2">
+              <Info className="h-4 w-4 text-primary" aria-hidden="true" />
+              榜单口径与排名说明
+            </span>
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {RANKING_TABS.map((item) => (
+              <div key={`rule-${item.id}`} className="rounded-xl border border-border/60 bg-muted/30 p-3.5">
+                <p className="text-xs font-bold text-foreground">{item.label}</p>
+                <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{item.ruleSummary}</p>
+              </div>
+            ))}
+          </div>
+        </details>
       </section>
     </div>
   );

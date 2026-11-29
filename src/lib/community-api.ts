@@ -364,6 +364,23 @@ export function toCommunityPost(item: ApiCommunityPost): CommunityPost {
     ),
   );
   const uniqueTopicNames = Array.from(new Set(topicNames));
+  const topicLinks = (() => {
+    const map = new Map<string, { id?: string; slug?: string; name: string }>();
+    const pushLink = (entry: { _id?: string; slug?: string; name?: string } | null | undefined) => {
+      const name = String(entry?.name || '').trim();
+      if (!name) return;
+      const key = String(entry?._id || entry?.slug || name).trim().toLowerCase();
+      if (!key || map.has(key)) return;
+      map.set(key, {
+        id: String(entry?._id || '').trim() || undefined,
+        slug: String(entry?.slug || '').trim() || undefined,
+        name,
+      });
+    };
+    pushLink(item.topic_info);
+    (item.topic_infos || []).forEach((topic) => pushLink(topic));
+    return Array.from(map.values());
+  })();
 
   // 发布时间语义：publish_at 是入库/审核通过时确定的发布时间（后端信息流也按它排序），
   // 缺则退回文档创建时间；last_commented_at 是「最后回复时间」，只作最后兜底。
@@ -372,6 +389,7 @@ export function toCommunityPost(item: ApiCommunityPost): CommunityPost {
   const rawTimestamp = normalizeRawTimestamp(
     item.publish_at || item.created_at || item.last_commented_at,
   );
+  const lastCommentedAt = normalizeRawTimestamp(item.last_commented_at);
   const updatedAt = normalizeRawTimestamp(item.updated_at);
   const authorProfileTarget = String(item.author_username || item.author_id || '').trim();
   return {
@@ -389,6 +407,7 @@ export function toCommunityPost(item: ApiCommunityPost): CommunityPost {
       item.publish_at || item.created_at || item.last_commented_at,
     ),
     rawTimestamp,
+    lastCommentedAt,
     updatedAt,
     source: item.source?.trim() || undefined,
     title: item.title?.trim() || undefined,
@@ -400,6 +419,7 @@ export function toCommunityPost(item: ApiCommunityPost): CommunityPost {
     tags: uniqueTags.slice(0, 4),
     topicIds,
     topicNames: uniqueTopicNames,
+    topicLinks,
     category: topicNames[0] || appInfoName || '社区',
     commentsCount: Number(item.comment_count || 0),
     likesCount: Number(item.like_count || 0),
@@ -853,7 +873,7 @@ export interface CommunityFeedResult {
 }
 
 function buildCommunityFeedRequest(
-  sort: 'latest' | 'hot',
+  sort: 'latest' | 'hot' | 'latest_reply',
   options?: {
     page?: number;
     pageSize?: number;
@@ -941,7 +961,7 @@ function mapCommunityFeedPayload(
 }
 
 export async function getCommunityFeed(
-  sort: 'latest' | 'hot',
+  sort: 'latest' | 'hot' | 'latest_reply',
   options?: {
     page?: number;
     pageSize?: number;
@@ -966,7 +986,7 @@ export async function getCommunityFeed(
  * 已收录的分页 URL 打成永久 404。客户端刷新路径继续用 getCommunityFeed。
  */
 export async function getCommunityFeedOrThrow(
-  sort: 'latest' | 'hot',
+  sort: 'latest' | 'hot' | 'latest_reply',
   options?: {
     page?: number;
     pageSize?: number;

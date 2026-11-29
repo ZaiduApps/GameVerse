@@ -1,17 +1,17 @@
-﻿
-'use client';
+﻿'use client';
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
   Brain,
   ChevronDown,
-  Flame,
+  ChevronUp,
   Grid3X3,
   ListFilter,
   LoaderCircle,
   Search,
+  SlidersHorizontal,
   Star,
   Swords,
   Theater,
@@ -27,6 +27,7 @@ import {
   GAME_LIBRARY_BROWSE_QUERIES,
   GAME_LIBRARY_PAGE_SIZE,
 } from '@/lib/game-library';
+import { getPreviewImageUrl } from '@/lib/image-preview';
 import { cn } from '@/lib/utils';
 import type { ApiGame, Game } from '@/types';
 
@@ -164,7 +165,10 @@ function transformApiGameToGame(apiGame: ApiGame, sourceIndex: number): LibraryG
         new Set(
           apiGame.metadata.deviceList
             .map((device) => String(device || '').trim().toLowerCase())
-            .filter((device): device is Exclude<DeviceFilter, 'all'> => device === 'android' || device === 'ios' || device === 'pc'),
+            .filter(
+              (device): device is Exclude<DeviceFilter, 'all'> =>
+                device === 'android' || device === 'ios' || device === 'pc',
+            ),
         ),
       )
     : [];
@@ -275,19 +279,8 @@ function getSortLabel(sortMode: SortMode): string {
   return '最新发布';
 }
 
-function formatLatestAt(latestAt: string): string {
-  const safeValue = String(latestAt || '').trim();
-  if (!safeValue) return '待补充更新时间';
-  const timestamp = Date.parse(safeValue);
-  if (!Number.isFinite(timestamp)) return safeValue;
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(timestamp);
-}
-
-function LibraryGameCard({ game }: { game: LibraryGame }) {
+const LibraryGameCard = memo(function LibraryGameCard({ game }: { game: LibraryGame }) {
+  const href = getGameHref(game);
   const scoreText =
     typeof game.rating === 'number' && Number.isFinite(game.rating) && game.rating > 0
       ? game.rating.toFixed(1)
@@ -297,83 +290,88 @@ function LibraryGameCard({ game }: { game: LibraryGame }) {
     .map((device) => DEVICE_LABELS[device])
     .filter(Boolean)
     .join(' / ');
-  // 直下信息（#125）：缺一项就不渲染那一项，不写「未知」占位。
   const meta = buildGameCardMeta({
     version: game.version,
     fileSize: game.fileSize,
     updatedAt: game.latestAt,
     sourceType: game.sourceType,
   });
+  const coverSrc = getPreviewImageUrl(game.bannerUrl || game.imageUrl || FALLBACK_BANNER, 640);
 
   return (
-    <div className="group relative flex flex-col gap-3">
+    <article className="group relative flex flex-col gap-3 [contain-intrinsic-size:auto_320px] [content-visibility:auto]">
       <Link
-        href={getGameHref(game)}
+        href={href}
         prefetch={false}
-        className="relative aspect-video overflow-hidden rounded-xl bg-white shadow-sm"
+        className="relative aspect-video overflow-hidden rounded-xl border border-border/60 bg-muted shadow-sm"
       >
         <Image
-          src={game.bannerUrl || game.imageUrl || FALLBACK_BANNER}
+          src={coverSrc || FALLBACK_BANNER}
           alt={game.title}
           fill
+          decoding="async"
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1536px) 33vw, 25vw"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
+          className="object-cover"
           data-ai-hint={game.dataAiHint || 'game cover'}
         />
-        <div className="absolute left-3 top-3 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
-          <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+        <div className="absolute left-3 top-3 flex items-center gap-1 rounded-md bg-black/65 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-sm">
+          <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" aria-hidden="true" />
           {scoreText}
         </div>
-        <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
-          <span className="translate-y-4 rounded-full bg-[#b71211] px-6 py-2 text-xs font-bold tracking-normal text-white transition-transform group-hover:translate-y-0">
+        <div className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity [@media(hover:hover)]:group-hover:opacity-100">
+          <span className="rounded-full bg-[#b71211] px-5 py-1.5 text-xs font-bold text-white">
             立即下载
           </span>
         </div>
       </Link>
 
       <div className="px-1">
-        <div className="mb-2 flex flex-wrap gap-1">
-          {cardTags.map((tag) => (
-            <span
-              key={`${game.id}-${tag}`}
-              className={cn(
-                'rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                getTagToneClass(tag),
-              )}
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+        {cardTags.length > 0 ? (
+          <div className="mb-2 flex flex-wrap gap-1">
+            {cardTags.map((tag) => (
+              <span
+                key={`${game.id}-${tag}`}
+                className={cn(
+                  'rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                  getTagToneClass(tag),
+                )}
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <div className="flex items-end justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="line-clamp-1 text-base font-bold text-[#2c2f30] transition-colors group-hover:text-[#b71211]">
-              {game.title}
+            <h3 className="line-clamp-1 text-base font-bold text-foreground transition-colors [@media(hover:hover)]:group-hover:text-primary">
+              <Link href={href} prefetch={false} className="hover:underline">
+                {game.title}
+              </Link>
             </h3>
-            <p className="mt-1 line-clamp-1 text-sm text-zinc-500">
+            <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
               {game.shortDescription || game.description || '精彩内容敬请体验'}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2 text-xs text-zinc-400">
-              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-500">{game.region}</span>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
+              <span className="rounded-full bg-muted px-2 py-0.5">{game.region}</span>
               {deviceText ? (
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-500">{deviceText}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5">{deviceText}</span>
               ) : null}
               {meta.version ? (
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-500">v{meta.version}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5">v{meta.version}</span>
               ) : null}
               {meta.sizeText ? (
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-500">{meta.sizeText}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5">{meta.sizeText}</span>
               ) : null}
-              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-500">
-                更新于 {formatLatestAt(game.latestAt)}
-              </span>
+              {meta.updatedText ? (
+                <span className="rounded-full bg-muted px-2 py-0.5">更新于 {meta.updatedText}</span>
+              ) : null}
               {meta.sourceLabel ? (
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-500">{meta.sourceLabel}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5 font-medium">{meta.sourceLabel}</span>
               ) : null}
             </div>
           </div>
           <Link
-            href={getGameHref(game)}
+            href={href}
             prefetch={false}
             className="whitespace-nowrap rounded-full bg-[#005e9f] px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
           >
@@ -381,9 +379,9 @@ function LibraryGameCard({ game }: { game: LibraryGame }) {
           </Link>
         </div>
       </div>
-    </div>
+    </article>
   );
-}
+});
 
 export default function GamesPage({
   initialKeyword = '',
@@ -412,7 +410,6 @@ export default function GamesPage({
       initialGames.map((game, index) => transformApiGameToGame(game, index)),
     ),
   );
-  // 服务端分页的初始页：加载更多要从当前页继续，不能退回第 1 页。
   const [currentPage, setCurrentPage] = useState(() => Math.max(1, Number(initialPage) || 1));
   const [hasMorePages, setHasMorePages] = useState(initialHasMorePages);
   const [loadError, setLoadError] = useState('');
@@ -427,6 +424,7 @@ export default function GamesPage({
   const [updateWindow, setUpdateWindow] = useState<UpdateWindow>('all');
   const [sortMode, setSortMode] = useState<SortMode>('latest');
   const [onlyHighScore, setOnlyHighScore] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(safeInitialCategory !== 'all');
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -471,126 +469,127 @@ export default function GamesPage({
     setQueryKeyword(searchInput.trim());
   }
 
-  async function fetchGamePage(
-    page: number,
-    options?: { append?: boolean; externalSignal?: AbortSignal; keywordOverride?: string },
-  ): Promise<boolean> {
-    const append = Boolean(options?.append);
-    const externalSignal = options?.externalSignal;
-    const keyword = (options?.keywordOverride ?? queryKeyword).trim();
-    const browseMode = isBrowseMode(keyword);
-    const queries = browseMode ? GAME_LIBRARY_BROWSE_QUERIES : [keyword];
-    const requestPageSize = browseMode ? GAME_LIBRARY_BROWSE_PAGE_SIZE : GAME_LIBRARY_PAGE_SIZE;
+  const fetchGamePage = useCallback(
+    async (
+      page: number,
+      options?: { append?: boolean; externalSignal?: AbortSignal; keywordOverride?: string },
+    ): Promise<boolean> => {
+      const append = Boolean(options?.append);
+      const externalSignal = options?.externalSignal;
+      const keyword = (options?.keywordOverride ?? queryKeyword).trim();
+      const browseMode = isBrowseMode(keyword);
+      const queries = browseMode ? GAME_LIBRARY_BROWSE_QUERIES : [keyword];
+      const requestPageSize = browseMode ? GAME_LIBRARY_BROWSE_PAGE_SIZE : GAME_LIBRARY_PAGE_SIZE;
 
-    if (append) {
-      setIsLoadingMore(true);
-    } else {
-      setIsLoading(true);
-      setLoadError('');
-      setLoadingAttempt(1);
-    }
-    try {
-      for (let attempt = 0; attempt < GAME_LIST_RETRY_ATTEMPTS; attempt += 1) {
-        if (externalSignal?.aborted) return false;
-        setLoadingAttempt(attempt + 1);
+      if (append) {
+        setIsLoadingMore(true);
+      } else {
+        setIsLoading(true);
+        setLoadError('');
+        setLoadingAttempt(1);
+      }
+      try {
+        for (let attempt = 0; attempt < GAME_LIST_RETRY_ATTEMPTS; attempt += 1) {
+          if (externalSignal?.aborted) return false;
+          setLoadingAttempt(attempt + 1);
 
-        const requestController = new AbortController();
-        const requestTimeoutId = window.setTimeout(() => {
-          requestController.abort();
-        }, GAME_LIST_REQUEST_TIMEOUT_MS);
-        const relayAbort = () => requestController.abort();
-        externalSignal?.addEventListener('abort', relayAbort, { once: true });
+          const requestController = new AbortController();
+          const requestTimeoutId = window.setTimeout(() => {
+            requestController.abort();
+          }, GAME_LIST_REQUEST_TIMEOUT_MS);
+          const relayAbort = () => requestController.abort();
+          externalSignal?.addEventListener('abort', relayAbort, { once: true });
 
-        try {
-          const queryResults = await Promise.all(
-            queries.map(async (query, queryIndex) => {
-              const params = new URLSearchParams({
-                q: query,
-                page: String(page),
-                pageSize: String(requestPageSize),
-              });
-              const res = await trackedApiFetch(`/game/q?${params.toString()}`, {
-                cache: 'no-store',
-                signal: requestController.signal,
-              });
-              const json = await res.json().catch(() => null);
-              return { query, queryIndex, res, result: normalizeGameQueryResult(json) };
-            }),
-          );
+          try {
+            const queryResults = await Promise.all(
+              queries.map(async (query, queryIndex) => {
+                const params = new URLSearchParams({
+                  q: query,
+                  page: String(page),
+                  pageSize: String(requestPageSize),
+                });
+                const res = await trackedApiFetch(`/game/q?${params.toString()}`, {
+                  cache: 'no-store',
+                  signal: requestController.signal,
+                });
+                const json = await res.json().catch(() => null);
+                return { query, queryIndex, res, result: normalizeGameQueryResult(json) };
+              }),
+            );
 
-          const successfulResults = queryResults.filter(
-            ({ res, result }) => res.ok && result.code === 0,
-          );
+            const successfulResults = queryResults.filter(
+              ({ res, result }) => res.ok && result.code === 0,
+            );
 
-          if (successfulResults.length === 0) {
+            if (successfulResults.length === 0) {
+              if (attempt < GAME_LIST_RETRY_ATTEMPTS - 1) {
+                await new Promise((resolve) => window.setTimeout(resolve, GAME_LIST_RETRY_DELAY_MS));
+                continue;
+              }
+              const failedStatus = queryResults.find(({ res }) => !res.ok)?.res.status;
+              setLoadError(
+                failedStatus ? `游戏服务异常（${failedStatus}）` : '游戏数据加载异常，请稍后重试',
+              );
+              return false;
+            }
+
+            const mapped = successfulResults.flatMap(({ result, queryIndex }) =>
+              result.list.map((item, index) =>
+                transformApiGameToGame(
+                  item,
+                  (page - 1) * queries.length * requestPageSize + queryIndex * requestPageSize + index,
+                ),
+              ),
+            );
+            const mergedPageGames = mergeUniqueGames([], mapped);
+            const nextHasMore = successfulResults.some(
+              ({ result }) =>
+                Number(result.total || 0) >
+                Number(result.page || page) * Number(result.pageSize || requestPageSize),
+            );
+            const nextPageNumber = successfulResults.reduce(
+              (maxPage, { result }) => Math.max(maxPage, Number(result.page || page)),
+              page,
+            );
+
+            setCurrentPage(Math.max(1, nextPageNumber));
+            setHasMorePages(nextHasMore);
+            if (append) {
+              setAllGames((prev) => mergeUniqueGames(prev, mergedPageGames));
+            } else {
+              setAllGames(mergedPageGames);
+            }
+            setLoadError('');
+            return true;
+          } catch (error) {
+            if (externalSignal?.aborted) return false;
             if (attempt < GAME_LIST_RETRY_ATTEMPTS - 1) {
               await new Promise((resolve) => window.setTimeout(resolve, GAME_LIST_RETRY_DELAY_MS));
               continue;
             }
-            const failedStatus = queryResults.find(({ res }) => !res.ok)?.res.status;
-            setLoadError(
-              failedStatus
-                ? `游戏服务异常（${failedStatus}）`
-                : '游戏数据加载异常，请稍后重试',
-            );
+            if ((error as Error)?.name === 'AbortError') {
+              setLoadError('游戏服务请求超时，请稍后重试');
+            } else {
+              console.error('Failed to fetch games page:', error);
+              setLoadError('游戏服务暂时不可用，请稍后重试');
+            }
             return false;
+          } finally {
+            clearTimeout(requestTimeoutId);
+            externalSignal?.removeEventListener('abort', relayAbort);
           }
-
-          const mapped = successfulResults.flatMap(({ result, queryIndex }) =>
-            result.list.map((item, index) =>
-              transformApiGameToGame(
-                item,
-                (page - 1) * queries.length * requestPageSize + queryIndex * requestPageSize + index,
-              ),
-            ),
-          );
-          const mergedPageGames = mergeUniqueGames([], mapped);
-          const nextHasMore = successfulResults.some(
-            ({ result }) => Number(result.total || 0) > Number(result.page || page) * Number(result.pageSize || requestPageSize),
-          );
-          const nextPageNumber = successfulResults.reduce(
-            (maxPage, { result }) => Math.max(maxPage, Number(result.page || page)),
-            page,
-          );
-
-          setCurrentPage(Math.max(1, nextPageNumber));
-          setHasMorePages(nextHasMore);
-          if (append) {
-            setAllGames((prev) => {
-              return mergeUniqueGames(prev, mergedPageGames);
-            });
-          } else {
-            setAllGames(mergedPageGames);
-          }
-          setLoadError('');
-          return true;
-        } catch (error) {
-          if (externalSignal?.aborted) return false;
-          if (attempt < GAME_LIST_RETRY_ATTEMPTS - 1) {
-            await new Promise((resolve) => window.setTimeout(resolve, GAME_LIST_RETRY_DELAY_MS));
-            continue;
-          }
-          if ((error as Error)?.name === 'AbortError') {
-            setLoadError('游戏服务请求超时，请稍后重试');
-          } else {
-            console.error('Failed to fetch games page:', error);
-            setLoadError('游戏服务暂时不可用，请稍后重试');
-          }
-          return false;
-        } finally {
-          clearTimeout(requestTimeoutId);
-          externalSignal?.removeEventListener('abort', relayAbort);
+        }
+        return false;
+      } finally {
+        if (append) {
+          setIsLoadingMore(false);
+        } else {
+          setIsLoading(false);
         }
       }
-      return false;
-    } finally {
-      if (append) {
-        setIsLoadingMore(false);
-      } else {
-        setIsLoading(false);
-      }
-    }
-  }
+    },
+    [queryKeyword],
+  );
 
   useEffect(() => {
     if (
@@ -608,7 +607,7 @@ export default function GamesPage({
     setHasMorePages(false);
     void fetchGamePage(1, { append: false, externalSignal: controller.signal });
     return () => controller.abort();
-  }, [normalizedInitialKeyword, queryKeyword, reloadToken]);
+  }, [fetchGamePage, normalizedInitialKeyword, queryKeyword, reloadToken]);
 
   const categories = useMemo<FacetOption[]>(() => {
     const counts = new Map<string, number>();
@@ -712,23 +711,21 @@ export default function GamesPage({
 
   const hasMore = !isLoading && !isLoadingMore && hasMorePages;
   const renderedGames = isLoading ? [] : filteredGames;
-  const hasActiveFilters =
-    selectedCategory !== 'all' ||
-    !!selectedThemeTag ||
-    selectedRegion !== 'all' ||
-    selectedDevice !== 'all' ||
-    ratingFilter !== 'all' ||
-    updateWindow !== 'all' ||
-    onlyHighScore ||
-    sortMode !== 'latest';
+  const activeFacetCount =
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (selectedThemeTag ? 1 : 0) +
+    (selectedRegion !== 'all' ? 1 : 0) +
+    (selectedDevice !== 'all' ? 1 : 0) +
+    (ratingFilter !== 'all' ? 1 : 0) +
+    (updateWindow !== 'all' ? 1 : 0);
+  const hasActiveFilters = activeFacetCount > 0 || onlyHighScore || sortMode !== 'latest';
   const placeholderCount = isLoading
     ? Math.min(GAME_LIBRARY_PAGE_SIZE, 8)
     : isLoadingMore
       ? 4
       : 0;
 
-  const selectedCategoryName =
-    selectedCategory === 'all' ? '' : selectedCategory;
+  const selectedCategoryName = selectedCategory === 'all' ? '' : selectedCategory;
   const selectedDeviceName = selectedDevice === 'all' ? '' : DEVICE_LABELS[selectedDevice];
   const selectedRatingLabel =
     RATING_FILTER_OPTIONS.find((option) => option.id === ratingFilter)?.label || '';
@@ -742,24 +739,24 @@ export default function GamesPage({
 
   return (
     <div className="app-library-page min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex max-w-screen-2xl items-start pt-6">
-        <aside className="hidden h-[calc(100vh-6rem)] w-64 shrink-0 flex-col gap-2 overflow-y-auto rounded-r-2xl border-r border-border/40 bg-card/70 p-4 lg:sticky lg:top-24 lg:flex">
-          <div className="mb-6 px-4">
-            <h2 className="text-lg font-bold">游戏分类</h2>
-            <p className="text-xs text-muted-foreground">寻找你的下一场冒险</p>
+      <div className="mx-auto flex max-w-screen-2xl items-start gap-2 pt-2">
+        <aside className="hidden h-[calc(100vh-6rem)] w-60 shrink-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-border/60 bg-card p-4 shadow-sm lg:sticky lg:top-24 lg:flex">
+          <div className="mb-3 px-2">
+            <h2 className="text-base font-bold text-foreground">游戏分类</h2>
+            <p className="text-xs text-muted-foreground">按题材筛选当前列表</p>
           </div>
 
-          <nav className="flex flex-col gap-1">
+          <nav className="flex flex-col gap-1" aria-label="快捷分类筛选">
             <button
               type="button"
               data-acbox-action="app_library_sidebar_category"
               data-acbox-label="全部游戏"
               onClick={() => handleCategorySelect('all')}
               className={cn(
-                'flex items-center gap-3 rounded-full px-4 py-2.5 text-left transition-transform duration-200 hover:translate-x-1',
+                'flex items-center gap-3 rounded-full px-3.5 py-2 text-left transition-colors',
                 selectedCategory === 'all'
                   ? 'bg-primary/12 font-bold text-primary'
-                  : 'text-muted-foreground hover:bg-muted/70',
+                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               )}
             >
               <Grid3X3 className="h-4 w-4 text-tone-blue" />
@@ -777,25 +774,25 @@ export default function GamesPage({
                   data-acbox-label={category.name}
                   onClick={() => handleCategorySelect(category.name)}
                   className={cn(
-                    'flex items-center gap-3 rounded-full px-4 py-2.5 text-left transition-transform duration-200 hover:translate-x-1',
+                    'flex items-center gap-3 rounded-full px-3.5 py-2 text-left transition-colors',
                     active
                       ? 'bg-primary/12 font-bold text-primary'
-                      : 'text-muted-foreground hover:bg-muted/70',
+                      : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
                   )}
                 >
-                  <Icon className={cn('h-4 w-4', SIDEBAR_ICON_TONES[(index + 1) % SIDEBAR_ICON_TONES.length])} />
-                  <span className="text-sm font-medium">{category.name}</span>
+                  <Icon
+                    className={cn('h-4 w-4', SIDEBAR_ICON_TONES[(index + 1) % SIDEBAR_ICON_TONES.length])}
+                  />
+                  <span className="truncate text-sm font-medium">{category.name}</span>
                 </button>
               );
             })}
           </nav>
 
           {themeTags.length ? (
-            <div className="mt-8 px-4">
-              <h3 className="mb-4 text-xs font-bold tracking-normal text-muted-foreground">
-                游戏题材
-              </h3>
-              <div className="flex flex-wrap gap-2">
+            <div className="mt-5 border-t border-border/60 px-2 pt-4">
+              <h3 className="mb-3 text-xs font-bold text-muted-foreground">热门标签</h3>
+              <div className="flex flex-wrap gap-1.5">
                 {themeTags.map((tag) => (
                   <button
                     key={`theme-${tag.id}`}
@@ -804,7 +801,7 @@ export default function GamesPage({
                     data-acbox-label={tag.name}
                     onClick={() => handleThemeTagToggle(tag.name)}
                     className={cn(
-                      'rounded-full bg-muted/70 px-3 py-1 text-xs transition-colors hover:bg-primary/14',
+                      'rounded-full bg-muted/70 px-2.5 py-1 text-xs transition-colors hover:bg-primary/14',
                       selectedThemeTag === tag.name
                         ? 'bg-primary/12 font-semibold text-primary'
                         : 'text-muted-foreground',
@@ -818,28 +815,49 @@ export default function GamesPage({
           ) : null}
         </aside>
 
-        <section className="min-w-0 flex-1 px-4 pb-20 lg:px-8">
-          <section className="mb-10 mt-4">
-            <div className="rounded-2xl border border-border/70 bg-card px-5 py-6 shadow-sm sm:px-7">
-              <div className="flex flex-col justify-between gap-6 xl:flex-row xl:items-end">
-                <div>
-                  <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[#ffe8ab] px-3 py-1 text-xs font-bold text-[#7a6000]">
-                    <Flame className="h-3.5 w-3.5" />
-                    动态筛选游戏库
-                  </div>
-                  <h2 className="mb-2 text-[24px] font-semibold leading-[1.1] tracking-tight sm:text-[28px]">
-                    发现。游玩。热爱。
-                  </h2>
-                  <p className="max-w-2xl text-sm leading-6 text-zinc-500 sm:text-base">
-                    用关键词、题材、地区、平台、评分和更新时间快速筛到真正可玩的内容。
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
+        <section className="min-w-0 flex-1 pb-16 lg:pl-5">
+          <div className="mb-6 rounded-2xl border border-border/60 bg-card p-4 shadow-sm sm:p-5">
+            <form onSubmit={handleSearchSubmit}>
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+                <label className="group flex min-h-11 flex-1 items-center gap-3 rounded-xl border border-border/70 bg-background/70 px-3.5 transition-colors focus-within:border-primary focus-within:bg-background">
+                  <Search className="h-4 w-4 text-muted-foreground transition-colors group-focus-within:text-primary" />
+                  <input
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                    aria-label="搜索游戏名、包名、题材或地区"
+                    className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                    placeholder="搜索游戏名、包名、题材或地区，例如：Limbus、国际服、射击游戏"
+                  />
+                  {searchInput ? (
+                    <button
+                      type="button"
+                      data-acbox-action="app_library_search_clear"
+                      data-acbox-label="清空搜索"
+                      onClick={() => {
+                        setSearchInput('');
+                        setQueryKeyword('');
+                      }}
+                      className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      aria-label="清空搜索"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    data-acbox-action="app_library_search_submit"
+                    data-acbox-label="搜索游戏库"
+                    className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#005e9f] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    搜索
+                  </button>
                   <button
                     type="button"
                     data-acbox-action="app_library_sort_toggle"
                     data-acbox-label={getSortLabel(sortMode)}
-                    className="flex items-center gap-2 rounded-full bg-[#dadddf] px-5 py-2 text-sm font-semibold text-[#2c2f30] transition-colors hover:bg-[#cdd1d4]"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border/70 bg-background px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
                     onClick={() =>
                       setSortMode((prev) =>
                         prev === 'latest' ? 'rating' : prev === 'rating' ? 'name' : 'latest',
@@ -847,68 +865,54 @@ export default function GamesPage({
                     }
                   >
                     排序：{getSortLabel(sortMode)}
-                    <ChevronDown className="ml-1 h-4 w-4" />
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   </button>
                   <button
                     type="button"
                     data-acbox-action="app_library_high_score_toggle"
                     data-acbox-label={onlyHighScore ? '关闭只看高分' : '开启只看高分'}
                     className={cn(
-                      'flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold shadow-lg transition-opacity',
+                      'inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-4 text-sm font-semibold transition-colors',
                       onlyHighScore
-                        ? 'bg-[#b71211] text-[#ffefed] shadow-[#b71211]/20 hover:opacity-90'
-                        : 'bg-[#f3f4f6] text-[#2c2f30] shadow-transparent hover:bg-[#e5e7eb]',
+                        ? 'border-[#b71211] bg-[#b71211] text-white hover:opacity-90'
+                        : 'border-border/70 bg-background text-foreground hover:bg-muted',
                     )}
                     onClick={() => setOnlyHighScore((prev) => !prev)}
                   >
-                    <ListFilter className="mr-1 h-4 w-4" />
+                    <ListFilter className="h-4 w-4" />
                     只看高分
+                  </button>
+                  <button
+                    type="button"
+                    aria-expanded={showAdvancedFilters}
+                    onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                    className={cn(
+                      'inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-4 text-sm font-semibold transition-colors',
+                      showAdvancedFilters || activeFacetCount > 0
+                        ? 'border-primary/40 bg-primary/10 text-primary'
+                        : 'border-border/70 bg-background text-foreground hover:bg-muted',
+                    )}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                    更多筛选
+                    {activeFacetCount > 0 ? (
+                      <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-white">
+                        {activeFacetCount}
+                      </span>
+                    ) : null}
+                    {showAdvancedFilters ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
                   </button>
                 </div>
               </div>
+            </form>
 
-              <form className="mt-6" onSubmit={handleSearchSubmit}>
-                <div className="flex flex-col gap-3 lg:flex-row">
-                  <label className="group flex min-h-14 flex-1 items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 transition-colors focus-within:border-[#005e9f] focus-within:bg-white">
-                    <Search className="h-5 w-5 text-zinc-400 transition-colors group-focus-within:text-[#005e9f]" />
-                    <input
-                      value={searchInput}
-                      onChange={(event) => setSearchInput(event.target.value)}
-                      aria-label="搜索游戏名、包名、题材或地区"
-                      className="h-full flex-1 bg-transparent text-sm text-zinc-700 outline-none placeholder:text-zinc-400"
-                      placeholder="搜索游戏名、包名、题材、地区，例如：Limbus、国际服、射击游戏"
-                    />
-                    {searchInput ? (
-                      <button
-                        type="button"
-                        data-acbox-action="app_library_search_clear"
-                        data-acbox-label="清空搜索"
-                        onClick={() => {
-                          setSearchInput('');
-                          setQueryKeyword('');
-                        }}
-                        className="rounded-full p-1 text-zinc-400 transition-colors hover:bg-zinc-200 hover:text-zinc-600"
-                        aria-label="清空搜索"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    ) : null}
-                  </label>
-                  <button
-                    type="submit"
-                    data-acbox-action="app_library_search_submit"
-                    data-acbox-label="搜索游戏库"
-                    className="inline-flex min-h-14 items-center justify-center rounded-2xl bg-[#005e9f] px-6 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                  >
-                    搜索游戏库
-                  </button>
-                </div>
-              </form>
-
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold tracking-normal text-zinc-400">
-                  快速浏览
-                </span>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">快速浏览</span>
                 <button
                   type="button"
                   data-acbox-action="app_library_quick_browse"
@@ -918,10 +922,10 @@ export default function GamesPage({
                     setQueryKeyword('');
                   }}
                   className={cn(
-                    'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                    'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                     aggregatedBrowseActive
                       ? 'bg-[#005e9f] text-white'
-                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
+                      : 'bg-muted text-muted-foreground hover:text-foreground',
                   )}
                 >
                   综合推荐
@@ -937,44 +941,125 @@ export default function GamesPage({
                       setQueryKeyword(query);
                     }}
                     className={cn(
-                      'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                      'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                       queryKeyword.trim() === query
                         ? 'bg-[#b71211] text-white'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
+                        : 'bg-muted text-muted-foreground hover:text-foreground',
                     )}
                   >
                     {query}
                   </button>
                 ))}
               </div>
+              <p className="text-xs text-muted-foreground">
+                {resultScopeLabel} · 当前展示 {renderedGames.length} / {allGames.length} 款
+              </p>
+            </div>
 
-              <div className="mt-6 rounded-2xl border border-border/70 bg-muted/40 p-4 sm:p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">多维筛选</div>
-                    <p className="mt-1 text-xs text-zinc-500">
-                      {resultScopeLabel} · 共载入 {allGames.length} 款，当前命中 {renderedGames.length} 款
-                    </p>
-                  </div>
-                  {hasActiveFilters ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_reset"
-                      data-acbox-label="重置筛选"
-                      onClick={resetAllFilters}
-                      className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-100"
-                    >
-                      重置筛选
-                    </button>
-                  ) : null}
-                </div>
+            {hasActiveFilters ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                {onlyHighScore ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label="只看高分"
+                    onClick={() => setOnlyHighScore(false)}
+                    className="flex items-center gap-1.5 rounded-full bg-[#ffe8ab] px-3 py-1 text-xs font-bold text-[#7a6000]"
+                  >
+                    只看高分
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {selectedCategoryName ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`分类：${selectedCategoryName}`}
+                    onClick={() => handleCategorySelect('all')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    分类：{selectedCategoryName}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {selectedThemeTag ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`题材：${selectedThemeTag}`}
+                    onClick={() => setSelectedThemeTag('')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    题材：{selectedThemeTag}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {selectedRegion !== 'all' ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`地区：${selectedRegion}`}
+                    onClick={() => setSelectedRegion('all')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    地区：{selectedRegion}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {selectedDeviceName ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`平台：${selectedDeviceName}`}
+                    onClick={() => setSelectedDevice('all')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    平台：{selectedDeviceName}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {ratingFilter !== 'all' ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`评分：${selectedRatingLabel}`}
+                    onClick={() => setRatingFilter('all')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    评分：{selectedRatingLabel}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                {updateWindow !== 'all' ? (
+                  <button
+                    type="button"
+                    data-acbox-action="app_library_filter_chip_remove"
+                    data-acbox-label={`更新时间：${selectedUpdateLabel}`}
+                    onClick={() => setUpdateWindow('all')}
+                    className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                  >
+                    更新时间：{selectedUpdateLabel}
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  data-acbox-action="app_library_filter_reset"
+                  data-acbox-label="重置筛选"
+                  onClick={resetAllFilters}
+                  className="ml-auto rounded-full border border-border/70 px-3 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  重置筛选
+                </button>
+              </div>
+            ) : null}
 
+            {showAdvancedFilters ? (
+              <div className="mt-4 rounded-xl border border-border/60 bg-muted/40 p-4">
                 <div className="grid gap-4 xl:grid-cols-2">
                   <div className="space-y-3">
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        分类
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">分类</div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -982,10 +1067,10 @@ export default function GamesPage({
                           data-acbox-label="全部"
                           onClick={() => handleCategorySelect('all')}
                           className={cn(
-                            'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                             selectedCategory === 'all'
                               ? 'bg-[#005e9f] text-white'
-                              : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                              : 'bg-card text-muted-foreground hover:text-foreground',
                           )}
                         >
                           全部
@@ -998,10 +1083,10 @@ export default function GamesPage({
                             data-acbox-label={category.name}
                             onClick={() => handleCategorySelect(category.name)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               selectedCategory === category.name
                                 ? 'bg-[#005e9f] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {category.name}
@@ -1012,9 +1097,7 @@ export default function GamesPage({
                     </div>
 
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        题材
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">题材</div>
                       <div className="flex flex-wrap gap-2">
                         {themeTags.map((tag) => (
                           <button
@@ -1024,10 +1107,10 @@ export default function GamesPage({
                             data-acbox-label={tag.name}
                             onClick={() => handleThemeTagToggle(tag.name)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               selectedThemeTag === tag.name
                                 ? 'bg-[#b71211] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {tag.name}
@@ -1038,9 +1121,7 @@ export default function GamesPage({
                     </div>
 
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        地区
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">地区</div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -1048,10 +1129,10 @@ export default function GamesPage({
                           data-acbox-label="全部地区"
                           onClick={() => setSelectedRegion('all')}
                           className={cn(
-                            'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                             selectedRegion === 'all'
                               ? 'bg-[#005e9f] text-white'
-                              : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                              : 'bg-card text-muted-foreground hover:text-foreground',
                           )}
                         >
                           全部地区
@@ -1064,10 +1145,10 @@ export default function GamesPage({
                             data-acbox-label={region.name}
                             onClick={() => setSelectedRegion(region.name)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               selectedRegion === region.name
                                 ? 'bg-[#005e9f] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {region.name}
@@ -1080,9 +1161,7 @@ export default function GamesPage({
 
                   <div className="space-y-3">
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        平台
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">平台</div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -1090,10 +1169,10 @@ export default function GamesPage({
                           data-acbox-label="全平台"
                           onClick={() => setSelectedDevice('all')}
                           className={cn(
-                            'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                             selectedDevice === 'all'
                               ? 'bg-[#005e9f] text-white'
-                              : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                              : 'bg-card text-muted-foreground hover:text-foreground',
                           )}
                         >
                           全平台
@@ -1106,10 +1185,10 @@ export default function GamesPage({
                             data-acbox-label={device.name}
                             onClick={() => setSelectedDevice(device.id as DeviceFilter)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               selectedDevice === device.id
                                 ? 'bg-[#005e9f] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {device.name}
@@ -1120,9 +1199,7 @@ export default function GamesPage({
                     </div>
 
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        评分
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">评分</div>
                       <div className="flex flex-wrap gap-2">
                         {RATING_FILTER_OPTIONS.map((option) => (
                           <button
@@ -1132,10 +1209,10 @@ export default function GamesPage({
                             data-acbox-label={option.label}
                             onClick={() => setRatingFilter(option.id)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               ratingFilter === option.id
                                 ? 'bg-[#005e9f] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {option.label}
@@ -1145,9 +1222,7 @@ export default function GamesPage({
                     </div>
 
                     <div>
-                      <div className="mb-2 text-xs font-bold tracking-normal text-zinc-400">
-                        更新时间
-                      </div>
+                      <div className="mb-2 text-xs font-bold text-muted-foreground">更新时间</div>
                       <div className="flex flex-wrap gap-2">
                         {UPDATE_WINDOW_OPTIONS.map((option) => (
                           <button
@@ -1157,10 +1232,10 @@ export default function GamesPage({
                             data-acbox-label={option.label}
                             onClick={() => setUpdateWindow(option.id)}
                             className={cn(
-                              'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                               updateWindow === option.id
                                 ? 'bg-[#005e9f] text-white'
-                                : 'bg-white text-zinc-600 hover:bg-zinc-100',
+                                : 'bg-card text-muted-foreground hover:text-foreground',
                             )}
                           >
                             {option.label}
@@ -1170,99 +1245,12 @@ export default function GamesPage({
                     </div>
                   </div>
                 </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {onlyHighScore ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label="只看高分"
-                      onClick={() => setOnlyHighScore(false)}
-                      className="flex items-center gap-2 rounded-full bg-[#ffe8ab] px-4 py-1.5 text-xs font-bold text-[#7a6000]"
-                    >
-                      只看高分
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {selectedCategoryName ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`分类：${selectedCategoryName}`}
-                      onClick={() => handleCategorySelect('all')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      分类：{selectedCategoryName}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {selectedThemeTag ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`题材：${selectedThemeTag}`}
-                      onClick={() => setSelectedThemeTag('')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      题材：{selectedThemeTag}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {selectedRegion !== 'all' ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`地区：${selectedRegion}`}
-                      onClick={() => setSelectedRegion('all')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      地区：{selectedRegion}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {selectedDeviceName ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`平台：${selectedDeviceName}`}
-                      onClick={() => setSelectedDevice('all')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      平台：{selectedDeviceName}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {ratingFilter !== 'all' ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`评分：${selectedRatingLabel}`}
-                      onClick={() => setRatingFilter('all')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      评分：{selectedRatingLabel}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                  {updateWindow !== 'all' ? (
-                    <button
-                      type="button"
-                      data-acbox-action="app_library_filter_chip_remove"
-                      data-acbox-label={`更新时间：${selectedUpdateLabel}`}
-                      onClick={() => setUpdateWindow('all')}
-                      className="flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-zinc-600"
-                    >
-                      更新时间：{selectedUpdateLabel}
-                      <X className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                </div>
               </div>
-            </div>
-          </section>
+            ) : null}
+          </div>
 
           {isLoading ? (
-            <div className="mb-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-2.5 text-sm text-blue-700">
+            <div className="mb-6 rounded-xl border border-blue-200/70 bg-blue-50/80 px-4 py-2.5 text-sm text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">
               <div className="flex items-center gap-2">
                 <LoaderCircle className="h-4 w-4 animate-spin" />
                 <span>
@@ -1273,14 +1261,14 @@ export default function GamesPage({
           ) : null}
 
           {!isLoading && loadError ? (
-            <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-700">
+            <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
               <span>{loadError}</span>
               <button
                 type="button"
                 data-acbox-action="app_library_reload"
                 data-acbox-label="重新加载游戏库"
                 onClick={() => setReloadToken((prev) => prev + 1)}
-                className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-200"
+                className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-200 dark:bg-amber-900/60 dark:text-amber-200"
               >
                 重新加载
               </button>
@@ -1289,11 +1277,11 @@ export default function GamesPage({
 
           {isEmpty ? (
             <div className="rounded-2xl border border-dashed border-border bg-muted/40 px-6 py-12 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white shadow-sm">
-                <Search className="h-6 w-6 text-zinc-400" />
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-card shadow-sm">
+                <Search className="h-6 w-6 text-muted-foreground" />
               </div>
-              <h3 className="mt-5 text-lg font-bold text-[#2c2f30]">当前筛选下没有结果</h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              <h3 className="mt-5 text-lg font-bold text-foreground">当前筛选下没有结果</h3>
+              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
                 已应用的筛选条件比较严格，先清空筛选或搜索词，再继续加载更丰富的游戏库内容。
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -1315,28 +1303,28 @@ export default function GamesPage({
                   data-acbox-action="app_library_filter_reset"
                   data-acbox-label="仅清空筛选"
                   onClick={resetAllFilters}
-                  className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-zinc-600 transition-colors hover:bg-zinc-100"
+                  className="rounded-full border border-border bg-card px-5 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
                 >
                   仅清空筛选
                 </button>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {renderedGames.map((game) => (
                 <LibraryGameCard key={game.id} game={game} />
               ))}
 
               {Array.from({ length: placeholderCount }).map((_, index) => (
                 <div key={`placeholder-${index}`} className="flex flex-col gap-3 opacity-80">
-                  <div className="aspect-video animate-pulse rounded-xl bg-[#eff1f2]" />
-                  <div className="mt-2 h-5 w-3/4 rounded bg-zinc-200" />
+                  <div className="aspect-video animate-pulse rounded-xl bg-muted" />
+                  <div className="mt-2 h-5 w-3/4 rounded bg-muted" />
                 </div>
               ))}
             </div>
           )}
 
-          <div className="mt-14 flex flex-col items-center gap-4">
+          <div className="mt-10 flex flex-col items-center gap-3">
             <button
               type="button"
               data-acbox-action="app_library_load_more"
@@ -1347,14 +1335,16 @@ export default function GamesPage({
               }}
               disabled={isLoading || isLoadingMore || !hasMore}
               className={cn(
-                'group rounded-full bg-[#dadddf] px-6 py-2 text-sm font-semibold transition-colors',
-                !isLoading && !isLoadingMore && hasMore ? 'hover:bg-[#cdd1d4]' : 'cursor-not-allowed opacity-50',
+                'group rounded-full border border-border/70 bg-card px-6 py-2 text-sm font-semibold text-foreground shadow-sm transition-colors',
+                !isLoading && !isLoadingMore && hasMore
+                  ? 'hover:border-primary/40 hover:text-primary'
+                  : 'cursor-not-allowed opacity-50',
               )}
             >
               {isLoading ? '加载中...' : isLoadingMore ? '加载更多中...' : '查看更多精彩游戏'}
-              <ChevronDown className="ml-2 inline-block h-4 w-4 transition-transform group-hover:translate-y-0.5" />
+              <ChevronDown className="ml-2 inline-block h-4 w-4" />
             </button>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-muted-foreground">
               已载入 {allGames.length} 款候选 · 当前展示 {renderedGames.length} 款
             </p>
           </div>
@@ -1363,4 +1353,3 @@ export default function GamesPage({
     </div>
   );
 }
-
