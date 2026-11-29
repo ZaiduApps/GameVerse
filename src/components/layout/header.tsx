@@ -18,6 +18,7 @@ import {
   Download,
   KeyRound,
   ChevronDown,
+  UserPlus,
 } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
@@ -61,9 +62,15 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authDefaultTab, setAuthDefaultTab] = useState<'login' | 'register'>('login');
   const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
+
+  const openAuthModal = (tab: 'login' | 'register') => {
+    setAuthDefaultTab(tab);
+    setAuthModalOpen(true);
+  };
 
   const isNavItemActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -344,15 +351,25 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden px-3 text-sm text-foreground/82 transition-colors hover:bg-primary/8 hover:text-primary sm:inline-flex"
-                onClick={() => setAuthModalOpen(true)}
-              >
-                <LogIn size={16} className="mr-2" />
-                登录
-              </Button>
+              <div className="hidden items-center gap-1.5 sm:inline-flex">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden h-9 rounded-xl px-2.5 text-sm text-foreground/82 transition-colors hover:bg-primary/8 hover:text-primary sm:inline-flex"
+                  onClick={() => openAuthModal('login')}
+                >
+                  <LogIn size={16} className="mr-1.5" />
+                  登录
+                </Button>
+                <Button
+                  size="sm"
+                  className="hidden h-9 rounded-xl px-3 text-sm font-medium shadow-sm sm:inline-flex"
+                  onClick={() => openAuthModal('register')}
+                >
+                  <UserPlus size={16} className="mr-1.5" />
+                  注册
+                </Button>
+              </div>
             )}
 
             {/* 主题切换按钮由 ThemeToggle 内部渲染，移动端通过子选择器把热区提到 44×44，桌面维持 36×36 */}
@@ -409,20 +426,34 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
                       ))}
 
                       {!isAuthenticated && (
-                        <li>
-                          <SheetClose asChild>
-                            <Button
-                              variant="ghost"
-                              className="w-full text-base font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-2.5 rounded-md hover:bg-muted/50 flex items-center gap-2 justify-start"
-                              onClick={() => {
-                                setMobileMenuOpen(false);
-                                setAuthModalOpen(true);
-                              }}
-                            >
-                              <LogIn size={18} />
-                              登录 / 注册
-                            </Button>
-                          </SheetClose>
+                        <li className="pt-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <SheetClose asChild>
+                              <Button
+                                variant="outline"
+                                className="h-10 rounded-xl text-sm font-medium"
+                                onClick={() => {
+                                  setMobileMenuOpen(false);
+                                  openAuthModal('login');
+                                }}
+                              >
+                                <LogIn size={16} className="mr-1.5" />
+                                登录
+                              </Button>
+                            </SheetClose>
+                            <SheetClose asChild>
+                              <Button
+                                className="h-10 rounded-xl text-sm font-medium shadow-sm"
+                                onClick={() => {
+                                  setMobileMenuOpen(false);
+                                  openAuthModal('register');
+                                }}
+                              >
+                                <UserPlus size={16} className="mr-1.5" />
+                                注册
+                              </Button>
+                            </SheetClose>
+                          </div>
                         </li>
                       )}
 
@@ -496,7 +527,7 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
       {searchOverlayOpen ? (
         <SearchOverlay isOpen={searchOverlayOpen} setIsOpen={setSearchOverlayOpen} />
       ) : null}
-      {authModalOpen ? <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} /> : null}
+      {authModalOpen ? <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} defaultTab={authDefaultTab} /> : null}
     </>
   );
 }

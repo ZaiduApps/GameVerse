@@ -16,6 +16,7 @@ import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { reportDownloadClick } from '@/lib/download-click-tracking';
 import { buildFeedbackCommonFields, submitFeedbackTicket } from '@/lib/feedback';
+import { checkFeedbackThrottle, recordFeedbackSubmission } from '@/lib/feedback-throttle';
 import { resolveGameName } from '@/lib/game-display-name';
 import { fetchReservationFollowStatus, resolveReminderIntent } from '@/lib/game-reminder';
 import { resolveGameSourceInfo } from '@/lib/game-source-link';
@@ -40,7 +41,7 @@ const secondaryButtonClass =
 
 export type GameDetailActionGame = Pick<
   ApiGameDetail,
-  '_id' | 'pkg' | 'name' | 'version' | 'type' | 'file_size' | 'source_type' | 'metadata'
+  '_id' | 'pkg' | 'name' | 'icon' | 'version' | 'type' | 'file_size' | 'source_type' | 'metadata'
 >;
 
 export interface GameDetailActionsInput {
@@ -166,9 +167,10 @@ export default function GameDetailActions({
 
   const handleUrge = useCallback(async () => {
     if (isSubmittingUrge) return;
-    if (!isAuthenticated || !token) {
-      setAuthModalOpen(true);
-      toast({ title: '请先登录或注册', description: '登录账号后即可提交催更请求。', variant: 'destructive' });
+    const actionKey = `urge:${game._id || game.pkg || 'unknown'}`;
+    const throttle = checkFeedbackThrottle(actionKey);
+    if (!throttle.allowed) {
+      toast({ title: '提交过于频繁', description: throttle.message });
       return;
     }
     setIsSubmittingUrge(true);
@@ -177,6 +179,7 @@ export default function GameDetailActions({
       await submitFeedbackTicket(
         {
           type: 'missing',
+          target_id: game._id || game.pkg || '',
           title: '求添加资源反馈',
           description: [
             '缺少资源：' + resolveGameName(game),
@@ -188,15 +191,20 @@ export default function GameDetailActions({
           ].join('\n'),
           ...common,
         },
-        token,
+        token || undefined,
       );
+      recordFeedbackSubmission(actionKey);
       toast({ title: '催更已提交', description: '工单已提交，请等待处理。' });
-    } catch {
-      toast({ title: '提交失败', description: '请稍后重试。', variant: 'destructive' });
+    } catch (error) {
+      toast({
+        title: '提交失败',
+        description: error instanceof Error ? error.message : '请稍后重试',
+        variant: 'destructive',
+      });
     } finally {
       setIsSubmittingUrge(false);
     }
-  }, [game, isAuthenticated, isSubmittingUrge, token, toast, user]);
+  }, [game, isSubmittingUrge, token, toast, user]);
 
   const openPrimaryAction = useCallback(() => {
     if (primaryActionKind === 'app-guide') setAppGuideOpen(true);
@@ -417,6 +425,9 @@ export default function GameDetailActions({
         hideTrigger
         appId={game._id}
         pkg={game.pkg}
+        gameName={resolveGameName(game)}
+        gameIcon={game.icon}
+        shopVersion={resolveDisplayVersion(game.version)}
         resources={resources}
         downloadNotices={downloadNotices}
         sourceInfo={resolveGameSourceInfo(game)}

@@ -4,13 +4,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useFieldArray, useForm } from 'react-hook-form';
 import * as z from 'zod';
 
-import { Suspense, useCallback, useState } from 'react';
+import { Suspense, useCallback } from 'react';
 
-import AuthModal from '@/components/auth/auth-modal';
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
 import { useAuth } from '@/context/auth-context';
 import { buildFeedbackCommonFields, submitFeedbackTicket } from '@/lib/feedback';
+import { checkFeedbackThrottle, recordFeedbackSubmission } from '@/lib/feedback-throttle';
 import { useToast } from '@/hooks/use-toast';
 import SubmitResourcePrefill, { type SubmitResourcePrefillValues } from './SubmitResourcePrefill.client';
 import { Button } from '@/components/ui/button';
@@ -71,19 +71,7 @@ type AuthorSubmissionFormValues = z.infer<typeof authorSubmissionSchema>;
 
 export default function SubmitResourcePage() {
   const { toast } = useToast();
-  const { isAuthenticated, isLoading, user, token } = useAuth();
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-
-  const requireLogin = () => {
-    if (isAuthenticated && token) return true;
-    setAuthModalOpen(true);
-    toast({
-      title: '请先登录或注册',
-      description: '登录账号后即可提交资源请求和作者投稿。',
-      variant: 'destructive',
-    });
-    return false;
-  };
+  const { user, token } = useAuth();
 
   const requestForm = useForm<RequestResourceFormValues>({
     resolver: zodResolver(requestResourceSchema),
@@ -113,7 +101,15 @@ export default function SubmitResourcePage() {
     });
 
   const onRequestSubmit = async (data: RequestResourceFormValues) => {
-    if (!requireLogin()) return;
+    const actionKey = 'submit_resource_request';
+    const throttle = checkFeedbackThrottle(actionKey);
+    if (!throttle.allowed) {
+      toast({
+        title: '提交过于频繁',
+        description: throttle.message,
+      });
+      return;
+    }
 
     const common = buildFeedbackCommonFields(user || undefined, data.sourceUrl || '');
     const payload = {
@@ -131,6 +127,7 @@ export default function SubmitResourcePage() {
 
     try {
       await submitFeedbackTicket(payload, token);
+      recordFeedbackSubmission(actionKey);
       toast({
         title: '请求已提交',
         description: '已按反馈工单提交，感谢你的建议。',
@@ -146,7 +143,15 @@ export default function SubmitResourcePage() {
   };
 
   const onAuthorSubmit = async (data: AuthorSubmissionFormValues) => {
-    if (!requireLogin()) return;
+    const actionKey = 'submit_resource_author';
+    const throttle = checkFeedbackThrottle(actionKey);
+    if (!throttle.allowed) {
+      toast({
+        title: '提交过于频繁',
+        description: throttle.message,
+      });
+      return;
+    }
 
     const common = buildFeedbackCommonFields(user || undefined, data.downloadUrl);
     const imageUrls = (data.imageUrls || [])
@@ -174,6 +179,7 @@ export default function SubmitResourcePage() {
 
     try {
       await submitFeedbackTicket(payload, token);
+      recordFeedbackSubmission(actionKey);
       toast({
         title: '投稿已提交',
         description: '已按反馈工单提交，等待审核处理。',
@@ -210,12 +216,16 @@ export default function SubmitResourcePage() {
         items={[BREADCRUMB_ROOT, { name: '资源投稿', href: '/submit-resource' }]}
         className="mb-6"
       />
-      <div className="flex flex-col items-center mb-8">
+      <div className="flex flex-col items-center mb-6">
         <UploadCloud className="mb-3 h-10 w-10 text-primary" />
         <h1 className="text-xl font-bold text-center">资源投稿</h1>
         <p className="text-muted-foreground text-center mt-2">
           帮助我们丰富资源库，分享你的发现或创作。
         </p>
+      </div>
+
+      <div className="mb-6 rounded-xl border border-border/60 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+        支持游客免登录直接提交求资源与作者投稿；为防刷屏，短时间内连续提交将触发频率保护。
       </div>
 
       <Tabs defaultValue="request" className="w-full">
@@ -283,16 +293,11 @@ export default function SubmitResourcePage() {
                   <Button
                     type="submit"
                     className="w-full md:w-auto btn-interactive"
-                    disabled={isLoading}
-                    onClick={(event) => {
-                      if (!requireLogin()) {
-                        event.preventDefault();
-                      }
-                    }}
+                    disabled={requestForm.formState.isSubmitting}
                     data-acbox-action="submit_resource_request_submit"
                     data-acbox-label="提交资源请求"
                   >
-                    {isAuthenticated ? '提交请求' : '登录后提交请求'}
+                    {requestForm.formState.isSubmitting ? '提交中…' : '提交请求'}
                   </Button>
                 </CardFooter>
               </form>
@@ -495,16 +500,11 @@ export default function SubmitResourcePage() {
                   <Button
                     type="submit"
                     className="w-full md:w-auto btn-interactive"
-                    disabled={isLoading}
-                    onClick={(event) => {
-                      if (!requireLogin()) {
-                        event.preventDefault();
-                      }
-                    }}
+                    disabled={authorForm.formState.isSubmitting}
                     data-acbox-action="submit_resource_author_submit"
                     data-acbox-label="提交作者投稿"
                   >
-                    {isAuthenticated ? '提交投稿' : '登录后提交投稿'}
+                    {authorForm.formState.isSubmitting ? '提交中…' : '提交投稿'}
                   </Button>
                 </CardFooter>
               </form>
@@ -512,7 +512,6 @@ export default function SubmitResourcePage() {
           </Card>
         </TabsContent>
       </Tabs>
-      <AuthModal open={authModalOpen} onOpenChange={setAuthModalOpen} />
     </div>
   );
 }

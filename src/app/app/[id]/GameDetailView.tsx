@@ -7,13 +7,11 @@ import GameAnnouncements from '@/components/game-announcements';
 import GameFaqSection from '@/components/game-detail/GameFaqSection';
 import InstallTroubleshootingDialog from '@/components/install-troubleshooting-dialog';
 import { buildResourceChecksumItems } from '@/lib/game-resource-signature';
-import { buildGameVariantRows, type GameVariantRow } from '@/lib/game-detail-variants';
 import { buildGameTopicHref, topicSlugFromPkg } from '@/lib/community-entry';
 import { normalizeGameFaqItems } from '@/lib/game-faq';
 import { resolveGameName } from '@/lib/game-display-name';
 import { isWebGameType } from '@/lib/game-resource-type';
 import { resolveGameSourceInfo } from '@/lib/game-source-link';
-import { resolveDisplayVersion } from '@/lib/game-version';
 import { prependAliasToDescription, resolveChineseAlias } from '@/lib/seo';
 import { getPreviewImageUrl } from '@/lib/image-preview';
 import { cn } from '@/lib/utils';
@@ -276,64 +274,6 @@ function ResourceLinksCard({ items }: { items: ReturnType<typeof buildResourceLi
   );
 }
 
-// 版本 / 渠道变体表：只渲染接口真实返回的渠道（行由 buildGameVariantRows 过滤），
-// 版本 / 包大小缺失时留空单元格，不写「未知」。整块服务端渲染，行内链接可被抓取。
-// 「资源滞后」标记只认接口下发的 version_relation：旧接口没有该字段时整列不加标记，
-// 前端不自行比较版本——商店版本的可靠基线只在后端。
-function GameVariantTable({ rows }: { rows: GameVariantRow[] }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border/60">
-      <table className="w-full min-w-[420px] text-left text-xs lg:text-sm">
-        <thead>
-          <tr className="border-b border-border/60 bg-muted/60 text-xs text-muted-foreground">
-            <th scope="col" className="px-3 py-2 font-medium lg:px-4">渠道</th>
-            <th scope="col" className="px-3 py-2 font-medium lg:px-4">版本</th>
-            <th scope="col" className="px-3 py-2 font-medium lg:px-4">包大小</th>
-            <th scope="col" className="px-3 py-2 font-medium lg:px-4">下载</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key} className="border-b border-border/40 last:border-b-0">
-              <td className="px-3 py-2.5 font-semibold text-foreground lg:px-4">
-                <Link
-                  href={row.href}
-                  className="transition-colors [@media(hover:hover)]:hover:text-primary"
-                >
-                  {row.channelName}
-                </Link>
-              </td>
-              <td className="px-3 py-2.5 text-muted-foreground lg:px-4">
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <span>{row.version || '—'}</span>
-                  {row.versionRelation === 'stale' ? (
-                    <span
-                      className="shrink-0 rounded-full bg-tone-amber/10 px-2 py-0.5 text-xs font-medium text-tone-amber"
-                      title="该渠道资源版本落后于商店版本，下载到的仍是旧包"
-                    >
-                      资源滞后
-                    </span>
-                  ) : null}
-                </span>
-              </td>
-              <td className="px-3 py-2.5 text-muted-foreground lg:px-4">{row.sizeLabel || '—'}</td>
-              <td className="px-3 py-2.5 lg:px-4">
-                <Link
-                  href={row.href}
-                  className="inline-flex items-center gap-1 font-semibold text-primary [@media(hover:hover)]:hover:underline"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  下载
-                </Link>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 // 侧栏资源校验信息：只展示接口真实存在的字段，缺项不渲染。
 // 这里不再做「官方纯净认证」之类的结论性表述——仓库里没有对应的扫描或校验集成。
 // 侧栏只保留「渠道覆盖」这一条：包名与当前版本在「版本与技术参数规格」里已有，重复展示是噪音。
@@ -466,10 +406,6 @@ export default function GameDetailView({ gameData, recommendedGames, relatedNews
   const checksumItems = buildResourceChecksumItems(resources);
   // 首屏不再渲染信任条（2026-11-17 去重）：版本 / 包大小 / 更新时间 / 来源 / SHA-256
   // 五项在「版本与技术参数规格」「资源校验值」里都已展示，首屏重复一遍只增加噪音。
-  // 渠道变体表：无有效渠道数据时整块不渲染。
-  const variantRows = buildGameVariantRows(resources, game.pkg || game._id);
-  // 商店版本：VARY 占位符与空值按缺失处理，避免副标题出现「商店版本 VARY」。
-  const shopVersion = resolveDisplayVersion(game.version);
   const tags = getGameTags(game);
   const primaryCategory = getPrimaryCategory(game, tags);
   const cardConfig = (gameData.cardConfig || {}) as Record<string, CardConfigItem[] | undefined>;
@@ -526,6 +462,7 @@ export default function GameDetailView({ gameData, recommendedGames, relatedNews
     _id: game._id,
     pkg: game.pkg,
     name: resolveGameName(game),
+    icon: game.icon,
     version: game.version,
     type: game.type,
     file_size: game.file_size,
@@ -759,20 +696,6 @@ export default function GameDetailView({ gameData, recommendedGames, relatedNews
                 ))}
               </div>
             </DetailSection>
-
-            {variantRows.length > 0 ? (
-              <DetailSection
-                id="game-detail-variants"
-                title="版本与渠道变体"
-                subtitle={
-                  shopVersion
-                    ? `同一游戏在各渠道的真实版本与包大小（商店版本 ${shopVersion}）`
-                    : '同一游戏在各渠道的真实版本与包大小'
-                }
-              >
-                <GameVariantTable rows={variantRows} />
-              </DetailSection>
-            ) : null}
 
             <DetailSection
               id="game-detail-checksums"

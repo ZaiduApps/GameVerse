@@ -3,9 +3,9 @@
 import type { Announcement } from '@/types';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { AppModal, type AppModalIconTone } from '@/components/ui/app-modal';
 import { Card, CardContent } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { AlertTriangle, Megaphone, Info, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, Megaphone, Info, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderMarkdown } from '@/lib/utils';
 import { cn } from '@/lib/utils';
@@ -56,6 +56,20 @@ const THEME_DESC_COLORS = {
   success: 'text-emerald-800 dark:text-emerald-200/90',
   error: 'text-rose-800 dark:text-rose-200/90',
 };
+
+const POPUP_THEME_TONE: Record<AnnouncementTheme, AppModalIconTone> = {
+  info: 'blue',
+  warning: 'amber',
+  success: 'green',
+  error: 'red',
+};
+
+function renderPopupThemeIcon(theme: AnnouncementTheme) {
+  if (theme === 'warning' || theme === 'error') {
+    return <AlertTriangle className="h-5 w-5" aria-hidden="true" />;
+  }
+  return <Info className="h-5 w-5" aria-hidden="true" />;
+}
 
 function normalizeString(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -417,51 +431,35 @@ export default function GameAnnouncements({ announcements, position = 'home' }: 
       )}
 
       {popupAnnouncement && (
-        <Dialog
+        <AppModal
           open={isPopupOpen}
           onOpenChange={(open) => {
             if (!open) handlePopupClose();
           }}
+          size="md"
+          closeable={popupAnnouncement.closeable !== false}
+          icon={renderPopupThemeIcon(popupAnnouncement.style?.theme || 'warning')}
+          iconTone={POPUP_THEME_TONE[popupAnnouncement.style?.theme || 'warning']}
+          title={popupAnnouncement.title || popupAnnouncement.summary || '公告'}
+          description={popupAnnouncement.summary || undefined}
+          footer={
+            popupAnnouncement.closeable !== false ? (
+              <div className="flex w-full justify-end">
+                <Button type="button" onClick={handlePopupClose}>
+                  我知道了
+                </Button>
+              </div>
+            ) : undefined
+          }
         >
-          <DialogContent
-            className="max-w-md"
-            onEscapeKeyDown={(e) => {
-              if (popupAnnouncement.closeable === false) e.preventDefault();
-            }}
-            onInteractOutside={(e) => {
-              if (popupAnnouncement.closeable === false) e.preventDefault();
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle className="flex items-center pr-8">
-                {THEME_ICONS[popupAnnouncement.style?.theme || 'warning']}
-                {popupAnnouncement.title || popupAnnouncement.summary || '公告'}
-              </DialogTitle>
-              {popupAnnouncement.summary && <DialogDescription>{popupAnnouncement.summary}</DialogDescription>}
-            </DialogHeader>
-            <div className="prose prose-sm dark:prose-invert max-w-none text-foreground/90 leading-relaxed max-h-[60vh] overflow-y-auto">
-              <div
-                dangerouslySetInnerHTML={renderMarkdown(
-                  popupAnnouncement.content || popupAnnouncement.summary || popupAnnouncement.title,
-                )}
-              />
-            </div>
-            {popupAnnouncement.closeable !== false && (
-              <DialogFooter>
-                <Button onClick={handlePopupClose}>我知道了</Button>
-              </DialogFooter>
-            )}
-            {popupAnnouncement.closeable !== false && (
-              <button
-                onClick={handlePopupClose}
-                className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-              >
-                <X className="h-4 w-4" />
-                <span className="sr-only">关闭</span>
-              </button>
-            )}
-          </DialogContent>
-        </Dialog>
+          <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed text-foreground/90">
+            <div
+              dangerouslySetInnerHTML={renderMarkdown(
+                popupAnnouncement.content || popupAnnouncement.summary || popupAnnouncement.title,
+              )}
+            />
+          </div>
+        </AppModal>
       )}
     </>
   );

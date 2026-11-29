@@ -3,15 +3,8 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, QrCode, Smartphone } from 'lucide-react';
 
+import { AppModal, AppModalNotice } from '@/components/ui/app-modal';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 
 interface AppDownloadGuideDialogProps {
   open: boolean;
@@ -108,56 +101,57 @@ export default function AppDownloadGuideDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-lg">
-            {isNarrowScreen ? <Smartphone className="h-5 w-5 text-primary" /> : <QrCode className="h-5 w-5 text-primary" />}
-            {title}
-          </DialogTitle>
-          <DialogDescription className="text-sm leading-6 text-muted-foreground">
-            {isNarrowScreen ? mobileDescription : desktopDescription}
-          </DialogDescription>
-        </DialogHeader>
-
-        {isNarrowScreen ? (
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-foreground/85">
-            {mobileFeatureText}
-          </div>
+    <AppModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      icon={
+        isNarrowScreen ? (
+          <Smartphone className="h-5 w-5" aria-hidden="true" />
         ) : (
-          <div className="space-y-3">
-            <div className="mx-auto relative h-52 w-52 overflow-hidden rounded-2xl border border-border/70 bg-background shadow-sm">
-              {qrCodeDataUrl ? (
-                <img
-                  src={qrCodeDataUrl}
-                  alt="ACBOX 下载二维码"
-                  className="h-full w-full object-contain"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <QrCode
-                    className="h-12 w-12 text-[#757778] dark:text-[#9ca6b8]"
-                    aria-hidden="true"
-                  />
-                </div>
-              )}
-            </div>
-            <p className="text-center text-xs text-muted-foreground">
-              {desktopQrCaption}
-            </p>
-          </div>
-        )}
-
-        <DialogFooter className="gap-2 sm:justify-end">
+          <QrCode className="h-5 w-5" aria-hidden="true" />
+        )
+      }
+      iconTone="primary"
+      title={title}
+      description={isNarrowScreen ? mobileDescription : desktopDescription}
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             稍后再说
           </Button>
           <Button type="button" className="btn-interactive" onClick={handleOpenAppSite}>
+            <ExternalLink className="mr-1.5 h-4 w-4" aria-hidden="true" />
             {primaryActionLabel}
-            <ExternalLink className="ml-2 h-4 w-4" />
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      }
+    >
+      {isNarrowScreen ? (
+        <AppModalNotice tone="blue" icon={<Smartphone className="h-4 w-4" aria-hidden="true" />}>
+          {mobileFeatureText}
+        </AppModalNotice>
+      ) : (
+        <div className="space-y-3">
+          <div className="mx-auto flex h-52 w-52 items-center justify-center overflow-hidden rounded-2xl border border-border/60 bg-background p-2.5 shadow-sm">
+            {qrCodeDataUrl ? (
+              <img
+                src={qrCodeDataUrl}
+                alt="ACBOX 下载二维码"
+                className="h-full w-full rounded-xl object-contain"
+              />
+            ) : (
+              <QrCode
+                className="h-12 w-12 text-muted-foreground"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          <p className="text-center text-xs text-muted-foreground">
+            {desktopQrCaption}
+          </p>
+        </div>
+      )}
+    </AppModal>
   );
 }
