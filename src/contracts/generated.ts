@@ -1,6 +1,6 @@
 /**
  * 此文件由 openapi-typescript 自动生成，请勿直接修改。
- * @contract-sha256 57483cff41029b0c29061f408a35835e08f3591d16eb53318b5f7f07b6948a83
+ * @contract-sha256 e33fbc3abb62535bce9a58ef27ff980d63f2f136cf6bb0fe3573941d8da09704
  */
 
 export interface paths {
@@ -4321,7 +4321,7 @@ export interface paths {
         /** 获取反馈列表（管理端） */
         get: operations["FeedbacksController_findAll"];
         put?: never;
-        /** 创建反馈 */
+        /** 创建反馈（支持游客与登录用户） */
         post: operations["FeedbacksController_create"];
         delete?: never;
         options?: never;
@@ -7593,6 +7593,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai-assistant/admin/ops/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取 AI 定时运营任务列表 */
+        get: operations["AiOpsTaskController_list"];
+        put?: never;
+        /** 创建 AI 定时运营任务 */
+        post: operations["AiOpsTaskController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai-assistant/admin/ops/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除 AI 定时运营任务 */
+        delete: operations["AiOpsTaskController_delete"];
+        options?: never;
+        head?: never;
+        /** 更新 AI 定时运营任务（含启停开关） */
+        patch: operations["AiOpsTaskController_update"];
+        trace?: never;
+    };
+    "/ai-assistant/admin/ops/tasks/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 立即运行 AI 定时运营任务 */
+        post: operations["AiOpsTaskController_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai-assistant/admin/ops/tasks/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 预览 AI 定时运营任务（dry-run，不落库） */
+        post: operations["AiOpsTaskController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai-assistant/admin/ops/tasks/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取 AI 定时运营任务执行历史 */
+        get: operations["AiOpsTaskController_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/seo/push": {
         parameters: {
             query?: never;
@@ -9394,7 +9481,7 @@ export interface components {
              * @example admin.content.update
              * @enum {string}
              */
-            task_key?: "system.daily-log" | "tracking.daily-rollup" | "tracking.daily-rollup-yesterday" | "admin.post-gp" | "admin.content.update" | "admin.content.update.apkpure" | "admin.content.update.github" | "admin.update.all-gp" | "admin.update.one-gp" | "admin.get-gp" | "admin.get-qoo" | "admin.resource.audit" | "system.task-run-log-retention" | "system.media-reclaim-scan" | "system.video-preview-mirror" | "system.media-health-check" | "admin.apkeep.account-health" | "system.admin-operation-log-retention";
+            task_key?: "system.daily-log" | "tracking.daily-rollup" | "tracking.daily-rollup-yesterday" | "admin.post-gp" | "admin.content.update" | "admin.content.update.hot" | "admin.content.update.apkpure" | "admin.content.update.github" | "admin.update.all-gp" | "admin.update.one-gp" | "admin.get-gp" | "admin.get-qoo" | "admin.resource.audit" | "system.task-run-log-retention" | "system.media-reclaim-scan" | "system.video-preview-mirror" | "system.media-health-check" | "admin.apkeep.account-health" | "system.admin-operation-log-retention";
             /** @description 任务名称 */
             name?: string;
             /** @description 任务说明 */
@@ -9693,6 +9780,71 @@ export interface components {
         UpdateResourceWorkerConcurrencyDto: Record<string, never>;
         UpdateResourceWorkerApkeepDto: Record<string, never>;
         AiFlowToggleDto: Record<string, never>;
+        AiOpsTaskTargetDto: {
+            /**
+             * @description 专辑 ID
+             * @example 68f5d0c08902ae6d797b83ca
+             */
+            album_id: string;
+        };
+        CreateAiOpsTaskDto: {
+            /**
+             * @description 任务名
+             * @example 首页专辑每日调优
+             */
+            name: string;
+            /**
+             * @description 预置任务类型，本轮只有 album-tune
+             * @default album-tune
+             * @enum {string}
+             */
+            type: "album-tune";
+            /**
+             * @description cron 表达式（Asia/Shanghai）
+             * @example 0 4 * * *
+             */
+            cron: string;
+            /** @description 目标专辑（至少 1 个） */
+            targets: components["schemas"]["AiOpsTaskTargetDto"][];
+            /**
+             * @description reorder = 仅重排；swap = 重排 + 候选池替换尾部
+             * @default swap
+             * @enum {string}
+             */
+            replace_mode: "reorder" | "swap";
+            /**
+             * @description 是否在勾选专辑之间按下载总量重排 sort
+             * @default true
+             */
+            reorder_albums: boolean;
+            /**
+             * @description 是否启用
+             * @default true
+             */
+            enabled: boolean;
+        };
+        UpdateAiOpsTaskDto: {
+            /** @description 任务名 */
+            name?: string;
+            /**
+             * @description 预置任务类型
+             * @enum {string}
+             */
+            type?: "album-tune";
+            /** @description cron 表达式（Asia/Shanghai） */
+            cron?: string;
+            /** @description 目标专辑（至少 1 个） */
+            targets?: components["schemas"]["AiOpsTaskTargetDto"][];
+            /**
+             * @description reorder | swap
+             * @enum {string}
+             */
+            replace_mode?: "reorder" | "swap";
+            /** @description 是否重排专辑 sort */
+            reorder_albums?: boolean;
+            /** @description 是否启用 */
+            enabled?: boolean;
+        };
         SeoBackfillRunDto: Record<string, never>;
         GlobalSearchGameMetadataDto: {
             /** @example 胜利女神：妮姬 */
@@ -19983,8 +20135,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 未登录 */
-            401: {
+            /** @description 提交过于频繁 */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -25858,6 +26010,157 @@ export interface operations {
                         data: unknown;
                     };
                 };
+            };
+        };
+    };
+    AiOpsTaskController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 获取任务列表成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 0 */
+                        code: number;
+                        /** @example ok */
+                        message: string;
+                        data: unknown;
+                    };
+                };
+            };
+        };
+    };
+    AiOpsTaskController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAiOpsTaskDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiOpsTaskController_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiOpsTaskController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAiOpsTaskDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiOpsTaskController_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiOpsTaskController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiOpsTaskController_runs: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 开始 */
+                page?: number;
+                /** @description 每页条数，上限 100 */
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
