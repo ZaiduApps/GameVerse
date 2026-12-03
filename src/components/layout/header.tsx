@@ -14,7 +14,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import Image from 'next/image';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 import { DesktopNav, MobileNavList, TabletNav } from '@/components/layout/HeaderNav';
@@ -55,6 +55,18 @@ export default function Header({ siteName = 'APKScc', logoUrl, navItems }: Heade
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const resolvedNavItems = useMemo(() => resolveSiteNavItems(navItems), [navItems]);
+
+  // 移动抽屉里的账户入口：随抽屉挂载即渲染，必须显式关闭 Next 自动预取，只在用户表达意图（悬停/聚焦）时预取。
+  const drawerAccountLinks: Array<{
+    href: string;
+    label: string;
+    icon: ReactNode;
+    showUnread?: boolean;
+  }> = [
+    { href: '/profile', label: '个人资料', icon: <UserIcon size={18} /> },
+    { href: '/messages', label: '我的消息', icon: <Bell size={18} />, showUnread: true },
+    { href: '/profile/api-keys', label: 'API密钥', icon: <KeyRound size={18} /> },
+  ];
 
   const openAuthModal = (tab: 'login' | 'register') => {
     setAuthDefaultTab(tab);
@@ -229,13 +241,23 @@ export default function Header({ siteName = 'APKScc', logoUrl, navItems }: Heade
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
-                    <Link href="/profile">
+                    <Link
+                      href="/profile"
+                      prefetch={false}
+                      onMouseEnter={() => prefetchOnIntent('/profile')}
+                      onFocus={() => prefetchOnIntent('/profile')}
+                    >
                       <UserIcon className="mr-2 h-4 w-4" />
                       <span>个人资料</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link href="/messages">
+                    <Link
+                      href="/messages"
+                      prefetch={false}
+                      onMouseEnter={() => prefetchOnIntent('/messages')}
+                      onFocus={() => prefetchOnIntent('/messages')}
+                    >
                       <Bell className="mr-2 h-4 w-4" />
                       <span>我的消息</span>
                       {unreadTotal > 0 ? (
@@ -246,7 +268,12 @@ export default function Header({ siteName = 'APKScc', logoUrl, navItems }: Heade
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link href="/profile/api-keys">
+                    <Link
+                      href="/profile/api-keys"
+                      prefetch={false}
+                      onMouseEnter={() => prefetchOnIntent('/profile/api-keys')}
+                      onFocus={() => prefetchOnIntent('/profile/api-keys')}
+                    >
                       <KeyRound className="mr-2 h-4 w-4" />
                       <span>API密钥</span>
                     </Link>
@@ -295,6 +322,7 @@ export default function Header({ siteName = 'APKScc', logoUrl, navItems }: Heade
                 <SheetContent side="right" className="w-[280px] p-0 pt-6 flex flex-col">
                   <Link
                     href="/"
+                    prefetch={false}
                     className="flex items-center gap-2 text-lg font-bold text-primary px-6 pb-4 border-b border-border/40"
                     onClick={() => setMobileMenuOpen(false)}
                   >
@@ -351,41 +379,26 @@ export default function Header({ siteName = 'APKScc', logoUrl, navItems }: Heade
 
                       {isAuthenticated && (
                         <>
-                          <li>
-                            <Link
-                              href="/profile"
-                              className="w-full justify-start text-base font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-2.5 rounded-md hover:bg-muted/50 flex items-center gap-2"
-                              onClick={() => setMobileMenuOpen(false)}
-                            >
-                              <UserIcon size={18} />
-                              个人资料
-                            </Link>
-                          </li>
-                          <li>
-                            <Link
-                              href="/messages"
-                              className="w-full justify-start text-base font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-2.5 rounded-md hover:bg-muted/50 flex items-center gap-2"
-                              onClick={() => setMobileMenuOpen(false)}
-                            >
-                              <Bell size={18} />
-                              我的消息
-                              {unreadTotal > 0 ? (
-                                <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] leading-none text-white">
-                                  {unreadTotal > 99 ? '99+' : unreadTotal}
-                                </span>
-                              ) : null}
-                            </Link>
-                          </li>
-                          <li>
-                            <Link
-                              href="/profile/api-keys"
-                              className="w-full justify-start text-base font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-2.5 rounded-md hover:bg-muted/50 flex items-center gap-2"
-                              onClick={() => setMobileMenuOpen(false)}
-                            >
-                              <KeyRound size={18} />
-                              API密钥
-                            </Link>
-                          </li>
+                          {drawerAccountLinks.map((item) => (
+                            <li key={item.href}>
+                              <Link
+                                href={item.href}
+                                prefetch={false}
+                                onMouseEnter={() => prefetchOnIntent(item.href)}
+                                onFocus={() => prefetchOnIntent(item.href)}
+                                className="w-full justify-start text-base font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-2.5 rounded-md hover:bg-muted/50 flex items-center gap-2"
+                                onClick={() => setMobileMenuOpen(false)}
+                              >
+                                {item.icon}
+                                {item.label}
+                                {item.showUnread && unreadTotal > 0 ? (
+                                  <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] leading-none text-white">
+                                    {unreadTotal > 99 ? '99+' : unreadTotal}
+                                  </span>
+                                ) : null}
+                              </Link>
+                            </li>
+                          ))}
                           <li>
                             <Button
                               variant="ghost"
