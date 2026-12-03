@@ -35,6 +35,7 @@ import {
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { trackedApiFetch } from '@/lib/api';
+import { isDecorativeCommunityImageUrl } from '@/lib/community-api';
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
 import { getCommunityPostPreviewText } from '@/lib/community-post-preview';
 import { formatRelativeActivityTime } from '@/lib/community-ranking';
@@ -114,21 +115,10 @@ function extractPostLinks(post: CommunityPost) {
   return Array.from(byUrl.values()).slice(0, 3);
 }
 
-function getImageCellClass(count: number, index: number) {
-  if (count === 1) return 'aspect-[4/3] max-h-[360px] sm:max-w-[560px]';
-  if (count === 2) return 'aspect-[4/3]';
-  if (count === 3 && index === 0) return 'aspect-[4/3] row-span-2';
-  return 'aspect-square';
-}
-
-function getNaturalImageButtonClass(count: number) {
-  if (count === 1) {
-    return 'max-w-full sm:max-w-[600px]';
-  }
-  if (count === 2) {
-    return 'max-w-[calc(50%_-_0.25rem)] sm:max-w-[290px]';
-  }
-  return 'max-w-[calc(33.333%_-_0.25rem)] sm:max-w-[196px]';
+function getSingleImageContainerClass(ratio: 'wide' | 'landscape' | 'portrait') {
+  if (ratio === 'wide') return 'aspect-[2/1] max-w-[560px]';
+  if (ratio === 'portrait') return 'aspect-[4/5] max-w-[340px]';
+  return 'aspect-[16/9] max-w-[560px]';
 }
 
 export default function CommunityFeedPostCard({
@@ -139,7 +129,7 @@ export default function CommunityFeedPostCard({
   density = 'default',
   hideAuthor = false,
   hideLinkShortcuts = false,
-  imageLayout = 'cropped',
+  imageLayout: _imageLayout = 'cropped',
   moderationBusy = false,
   onDelete,
   onHide,
@@ -157,11 +147,21 @@ export default function CommunityFeedPostCard({
   const [bookmarked, setBookmarked] = useState(false);
   const [statusWatchReady, setStatusWatchReady] = useState(index < 4);
   const [previewState, setPreviewState] = useState<{ images: string[]; index: number } | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, true>>({});
+  const [failedAppIcon, setFailedAppIcon] = useState(false);
+  const [singleRatio, setSingleRatio] = useState<'wide' | 'landscape' | 'portrait'>('landscape');
   const touchStartX = useRef<number | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
   const prefetchedPostRef = useRef(false);
 
   const postId = String(post.id || '').trim();
+
+  useEffect(() => {
+    setFailedImages({});
+    setFailedAppIcon(false);
+    setSingleRatio('landscape');
+  }, [postId]);
+
   const postHref = postId ? `/community/post/${encodeURIComponent(postId)}` : '/community';
 
   const prefetchPost = () => {
@@ -177,10 +177,14 @@ export default function CommunityFeedPostCard({
         new Set(
           [...(post.previewImages || []), post.imageUrl]
             .map((url) => String(url || '').trim())
-            .filter(Boolean),
+            .filter((url) => Boolean(url) && !isDecorativeCommunityImageUrl(url)),
         ),
       ).slice(0, 9),
     [post.imageUrl, post.previewImages],
+  );
+  const visibleImages = useMemo(
+    () => images.filter((url) => !failedImages[url]),
+    [failedImages, images],
   );
   const links = useMemo(() => extractPostLinks(post), [post]);
   const topicChips = useMemo(() => {
@@ -561,23 +565,62 @@ export default function CommunityFeedPostCard({
             </div>
           ) : null}
 
-          {images.length > 0 ? (
-            imageLayout === 'natural' ? (
-              <div className="mt-3 flex max-w-full flex-wrap items-start gap-2 overflow-hidden">
-                {images.map((image, imageIndex) => {
-                  const overflow = images.length > 9 && imageIndex === 8 ? images.length - 9 : 0;
-                  const visible = imageIndex < 9;
-                  if (!visible) return null;
+          {visibleImages.length > 0 ? (
+            visibleImages.length === 1 ? (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  className={cn(
+                    'relative block w-full overflow-hidden rounded-xl border border-border/60 bg-muted/60 text-muted-foreground shadow-sm transition-[filter] hover:brightness-[0.98]',
+                    getSingleImageContainerClass(singleRatio),
+                  )}
+                  onClick={() => setPreviewState({ images: visibleImages, index: 0 })}
+                >
+                  <img
+                    src={visibleImages[0]}
+                    alt={post.title ? `${post.title} 配图` : '帖子配图'}
+                    loading={index === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    fetchPriority={index === 0 ? 'high' : 'auto'}
+                    referrerPolicy="no-referrer"
+                    onLoad={(event) => {
+                      const img = event.currentTarget;
+                      if (!img.naturalWidth || !img.naturalHeight) return;
+                      const ratio = img.naturalWidth / img.naturalHeight;
+                      if (ratio >= 1.85) {
+                        setSingleRatio('wide');
+                      } else if (ratio <= 0.9) {
+                        setSingleRatio('portrait');
+                      } else {
+                        setSingleRatio('landscape');
+                      }
+                    }}
+                    onError={() => {
+                      const failedUrl = visibleImages[0];
+                      setFailedImages((prev) => ({ ...prev, [failedUrl]: true }));
+                    }}
+                    className={cn(
+                      'h-full w-full object-cover',
+                      singleRatio === 'portrait' && 'object-top',
+                    )}
+                  />
+                </button>
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  'mt-3 grid max-w-[560px] gap-1.5 overflow-hidden',
+                  visibleImages.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
+                )}
+              >
+                {visibleImages.slice(0, 3).map((image, imageIndex) => {
+                  const overflow = visibleImages.length > 3 && imageIndex === 2 ? visibleImages.length - 3 : 0;
                   return (
                     <button
                       key={`${postId}-image-${imageIndex}-${image}`}
                       type="button"
-                      className={cn(
-                        'relative inline-flex max-h-[210px] min-h-11 min-w-11 items-center justify-center overflow-hidden rounded-xl border border-border/50 bg-muted text-muted-foreground transition-[filter] hover:brightness-[0.98]',
-                        images.length === 1 && 'max-h-[480px]',
-                        getNaturalImageButtonClass(images.length),
-                      )}
-                      onClick={() => setPreviewState({ images, index: imageIndex })}
+                      className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-border/60 bg-muted/60 text-muted-foreground shadow-sm transition-[filter] hover:brightness-[0.98]"
+                      onClick={() => setPreviewState({ images: visibleImages, index: imageIndex })}
                     >
                       <img
                         src={image}
@@ -585,52 +628,11 @@ export default function CommunityFeedPostCard({
                         loading={index === 0 && imageIndex === 0 ? 'eager' : 'lazy'}
                         decoding="async"
                         fetchPriority={index === 0 && imageIndex === 0 ? 'high' : 'auto'}
-                        className={cn(
-                          'block h-auto w-auto max-w-full rounded-xl object-contain',
-                          images.length === 1 ? 'max-h-[480px]' : 'max-h-[210px]',
-                        )}
-                      />
-                      {overflow > 0 ? (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
-                          +{overflow}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                className={cn(
-                  'mt-3 grid gap-1.5 overflow-hidden',
-                  images.length === 1
-                    ? 'grid-cols-1'
-                    : images.length === 2
-                      ? 'max-w-[520px] grid-cols-2'
-                      : 'max-w-[520px] grid-cols-3',
-                )}
-              >
-                {images.map((image, imageIndex) => {
-                  const overflow = images.length > 9 && imageIndex === 8 ? images.length - 9 : 0;
-                  const visible = imageIndex < 9;
-                  if (!visible) return null;
-                  return (
-                    <button
-                      key={`${postId}-image-${imageIndex}-${image}`}
-                      type="button"
-                      className={cn(
-                        'relative overflow-hidden rounded-xl border border-border/50 bg-muted text-muted-foreground',
-                        getImageCellClass(images.length, imageIndex),
-                      )}
-                      onClick={() => setPreviewState({ images, index: imageIndex })}
-                    >
-                      <Image
-                        src={image}
-                        alt={post.title ? `${post.title} 配图 ${imageIndex + 1}` : `帖子图片 ${imageIndex + 1}`}
-                        fill
-                        sizes={images.length === 1 ? '(max-width: 768px) 92vw, 560px' : '180px'}
-                        priority={index === 0 && imageIndex === 0}
-                        className="object-cover"
+                        referrerPolicy="no-referrer"
+                        onError={() => {
+                          setFailedImages((prev) => ({ ...prev, [image]: true }));
+                        }}
+                        className="h-full w-full object-cover"
                       />
                       {overflow > 0 ? (
                         <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
@@ -668,12 +670,14 @@ export default function CommunityFeedPostCard({
               prefetch={false}
               className="mt-3 flex items-center gap-2.5 rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-primary/10"
             >
-              {post.relatedApp.icon ? (
+              {post.relatedApp.icon && !failedAppIcon ? (
                 <Image
                   src={post.relatedApp.icon}
                   alt={post.relatedApp.name}
                   width={24}
                   height={24}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedAppIcon(true)}
                   className="rounded-lg object-cover"
                 />
               ) : (
@@ -801,12 +805,11 @@ export default function CommunityFeedPostCard({
                   touchStartX.current = null;
                 }}
               >
-                <Image
+                <img
                   src={previewState.images[previewState.index]}
                   alt="预览图片"
-                  fill
-                  className="object-contain"
-                  sizes="95vw"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain"
                 />
               </div>
               {previewState.images.length > 1 ? (

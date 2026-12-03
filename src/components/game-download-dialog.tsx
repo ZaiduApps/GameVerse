@@ -28,11 +28,13 @@ import {
   reportDownloadFailure,
 } from '@/lib/download-click-tracking';
 import {
+  FeedbackSubmitError,
   buildResourceUnavailablePayload,
   submitFeedbackTicket,
 } from '@/lib/feedback';
 import {
   checkFeedbackThrottle,
+  isFeedbackOnCooldown,
   recordFeedbackSubmission,
 } from '@/lib/feedback-throttle';
 import {
@@ -117,6 +119,27 @@ export default function GameDownloadDialog({
   useEffect(() => {
     setGameIconFailed(false);
   }, [gameIcon]);
+
+  useEffect(() => {
+    setFailedChannelIcons({});
+  }, [resources]);
+
+  useEffect(() => {
+    if (!open || !resources || resources.length === 0) return;
+    const sorted = sortDownloadResourcesForDialog(resources);
+    const hydrated: Record<string, boolean> = {};
+    sorted.forEach((resource, index) => {
+      const channelId = resolveDownloadChannelId(resource);
+      const reportKey = resource._id || channelId || `channel-${index}`;
+      const throttleKey = `resource_broken:${resource._id || channelId || reportKey}`;
+      if (isFeedbackOnCooldown(throttleKey)) {
+        hydrated[reportKey] = true;
+      }
+    });
+    if (Object.keys(hydrated).length > 0) {
+      setReportedResources((prev) => ({ ...prev, ...hydrated }));
+    }
+  }, [open, resources]);
 
   /**
    * 打开弹窗却没有任何可点渠道（待决策 #140/#144）：这不是「点了没反应」，
@@ -260,6 +283,23 @@ export default function GameDownloadDialog({
         description: `感谢反馈，我们会尽快核查「${channelName || '该渠道'}」。`,
       });
     } catch (err) {
+      if (err instanceof FeedbackSubmitError && err.status === 409) {
+        recordFeedbackSubmission(throttleKey);
+        setReportedResources((prev) => ({ ...prev, [reportKey]: true }));
+        toast({
+          title: '已收到您的反馈',
+          description: err.message,
+        });
+        return;
+      }
+      if (err instanceof FeedbackSubmitError && err.status === 429) {
+        toast({
+          title: '操作过于频繁',
+          description: err.message,
+          variant: 'destructive',
+        });
+        return;
+      }
       toast({
         title: '反馈提交失败',
         description: err instanceof Error ? err.message : '请稍后重试',
@@ -539,13 +579,13 @@ export default function GameDownloadDialog({
                           '获取中…'
                         ) : isFeatured ? (
                           <>
-                            <span>推荐直装</span>
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>推荐直装</span>
                           </>
                         ) : guideToApp ? (
                           <>
-                            <span>获取</span>
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>获取</span>
                           </>
                         ) : (
                           <>
@@ -558,7 +598,7 @@ export default function GameDownloadDialog({
 
                     {/* 底部工具条：与顶部渠道按钮分离，避免嵌套 button */}
                     <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3.5 py-2">
-                      <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">
                         {trustCue}
                       </span>
                       <button

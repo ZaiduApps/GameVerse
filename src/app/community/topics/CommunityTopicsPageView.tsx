@@ -42,7 +42,6 @@ import {
   resolveTopicSummary,
   type CommunityTopicsPageViewProps,
   type TopicPageResult,
-  type TopicSection,
   type TopicTab,
   type TopicTypeFilter,
 } from '@/lib/community-topics-page';

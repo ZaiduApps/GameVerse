@@ -531,3 +531,79 @@ html {
 .community-sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background-color: hsl(var(--muted-foreground) / 0.45);
 }
+
+/* ===== 顶部导航：Google Antigravity 风格四色流光渐变边框按钮 ===== */
+@keyframes nav-antigravity-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.nav-antigravity-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 1.5px;
+  background: linear-gradient(120deg, #4285f4, #ea4335, #fbbc05, #34a853, #4285f4);
+  background-size: 240% 240%;
+  animation: nav-antigravity-flow 6s ease infinite;
+  isolation: isolate;
+}
+
+.nav-antigravity-pill::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: -1;
+  border-radius: 9999px;
+  background: linear-gradient(120deg, #4285f4, #ea4335, #fbbc05, #34a853, #4285f4);
+  background-size: 240% 240%;
+  animation: nav-antigravity-flow 6s ease infinite;
+  filter: blur(7px);
+  opacity: 0.42;
+  transition: opacity 200ms ease, filter 200ms ease;
+  pointer-events: none;
+}
+
+.nav-antigravity-pill:hover::before,
+.nav-antigravity-pill:focus-within::before,
+.nav-antigravity-pill[data-active='true']::before {
+  opacity: 0.78;
+  filter: blur(9px);
+}
+
+.nav-antigravity-pill__inner {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  background-color: hsl(var(--background) / 0.96);
+  color: hsl(var(--foreground));
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.nav-antigravity-pill:hover .nav-antigravity-pill__inner,
+.nav-antigravity-pill:focus-within .nav-antigravity-pill__inner {
+  background-color: hsl(var(--card));
+}
+
+.nav-antigravity-pill[data-active='true'] .nav-antigravity-pill__inner {
+  background-color: hsl(var(--card));
+  color: hsl(var(--primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-antigravity-pill,
+  .nav-antigravity-pill::before {
+    animation: none;
+  }
+}

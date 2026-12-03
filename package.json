@@ -16,6 +16,7 @@
     "contract:sync": "node scripts/sync-api-contract.mjs",
     "test:markdown": "node --test tests/markdown-render.test.cjs",
     "test:home-feed": "node --test tests/home-post-author-cap.test.mjs",
+    "test:site-nav": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/site-nav.test.mjs",
     "test:home-hero-carousel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/home-hero-carousel.test.mjs",
     "test:breadcrumbs": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/breadcrumbs.test.mjs",
     "test:seo-runner": "node --test tests/seo-write-game.test.mjs tests/seo-indexnow-boundary.test.mjs tests/deploy-fast-boundary.test.mjs",

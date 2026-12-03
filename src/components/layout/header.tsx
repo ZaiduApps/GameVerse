@@ -6,27 +6,21 @@ import {
   Menu,
   Gamepad2,
   Search,
-  Users as CommunityIcon,
   LogIn,
   LogOut,
-  UploadCloud,
-  Home,
-  Library,
-  BarChart3,
   User as UserIcon,
   Bell,
-  Download,
   KeyRound,
-  ChevronDown,
   UserPlus,
 } from 'lucide-react';
 import Image from 'next/image';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
+import { DesktopNav, MobileNavList, TabletNav } from '@/components/layout/HeaderNav';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger, SheetClose } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,25 +32,19 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/context/auth-context';
 import { trackedApiFetch } from '@/lib/api';
+import { resolveSiteNavItems } from '@/lib/site-nav';
+import type { SiteNavItem } from '@/types';
 
 const SearchOverlay = dynamic(() => import('@/components/layout/SearchOverlay'), { ssr: false });
 const AuthModal = dynamic(() => import('@/components/auth/auth-modal'), { ssr: false });
 
-const navItems = [
-  { href: '/', label: '首页', icon: Home, priority: 'primary' as const },
-  { href: '/app', label: '游戏库', icon: Library, priority: 'primary' as const },
-  { href: '/rankings', label: '排行榜', icon: BarChart3, priority: 'primary' as const },
-  { href: '/community', label: '社区', icon: CommunityIcon, priority: 'primary' as const },
-  { href: '/download/app', label: '盒子', icon: Download, priority: 'secondary' as const },
-  { href: '/submit-resource', label: '资源投稿', icon: UploadCloud, priority: 'secondary' as const },
-];
-
 interface HeaderProps {
   siteName?: string;
   logoUrl?: string;
+  navItems?: SiteNavItem[];
 }
 
-export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
+export default function Header({ siteName = 'APKScc', logoUrl, navItems }: HeaderProps) {
   const { user, token, isAuthenticated, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -66,16 +54,13 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
   const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
+  const resolvedNavItems = useMemo(() => resolveSiteNavItems(navItems), [navItems]);
 
   const openAuthModal = (tab: 'login' | 'register') => {
     setAuthDefaultTab(tab);
     setAuthModalOpen(true);
   };
 
-  const isNavItemActive = (href: string) => {
-    if (href === '/') return pathname === '/';
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
   const prefetchOnIntent = (href: string) => {
     router.prefetch(href);
   };
@@ -141,10 +126,6 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
     setLogoLoadFailed(false);
   }, [logoUrl]);
 
-  const secondaryNavActive = navItems
-    .filter((i) => i.priority === 'secondary')
-    .some((i) => isNavItemActive(i.href));
-
   return (
     <>
       <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -172,82 +153,8 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
               )}
               <span className="text-lg font-bold sm:text-xl tracking-wide">{siteName}</span>
             </Link>
-            {/* Tablet nav: primary items + "更多" dropdown */}
-            <nav className="hidden md:flex lg:hidden items-center gap-1" aria-label="平板主导航">
-              {navItems.filter((i) => i.priority === 'primary').map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  prefetch={false}
-                  onMouseEnter={() => prefetchOnIntent(item.href)}
-                  onFocus={() => prefetchOnIntent(item.href)}
-                  className={`inline-flex items-center justify-start gap-1 rounded-full px-2.5 py-1.5 text-sm font-semibold transition-colors ${
-                    isNavItemActive(item.href)
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-foreground/80 hover:bg-muted/60 hover:text-primary'
-                  }`}
-                >
-                  {item.icon && <item.icon size={14} />}
-                  {item.label}
-                </Link>
-              ))}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`inline-flex items-center gap-0.5 rounded-full px-2.5 py-1.5 text-sm font-semibold h-auto transition-colors ${
-                      secondaryNavActive
-                        ? 'bg-primary text-primary-foreground shadow-sm'
-                        : 'text-foreground/80 hover:bg-muted/60 hover:text-primary'
-                    }`}
-                  >
-                    更多
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-[140px]">
-                  {navItems.filter((i) => i.priority === 'secondary').map((item) => (
-                    <DropdownMenuItem key={item.label} asChild>
-                      <Link
-                        href={item.href}
-                        prefetch={false}
-                        onMouseEnter={() => prefetchOnIntent(item.href)}
-                        onFocus={() => prefetchOnIntent(item.href)}
-                        className="flex items-center gap-2"
-                      >
-                        <item.icon size={16} />
-                        {item.label}
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </nav>
-
-            {/* Desktop nav: all items */}
-            <nav className="hidden lg:flex items-center justify-start" aria-label="桌面主导航">
-              <ul className="flex items-center justify-start lg:space-x-1 xl:space-x-3 text-left">
-                {navItems.map((item) => (
-                  <li key={item.label}>
-                    <Link
-                      href={item.href}
-                      prefetch={false}
-                      onMouseEnter={() => prefetchOnIntent(item.href)}
-                      onFocus={() => prefetchOnIntent(item.href)}
-                      className={`inline-flex items-center justify-start gap-1.5 rounded-full lg:px-2 xl:px-3 py-2 text-sm font-semibold transition-colors ${
-                        isNavItemActive(item.href)
-                          ? 'bg-primary text-primary-foreground shadow-sm'
-                          : 'text-foreground/80 hover:bg-muted/60 hover:text-primary'
-                      }`}
-                    >
-                      {item.icon && <item.icon size={16} />}
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            <TabletNav items={resolvedNavItems} pathname={pathname} onPrefetch={prefetchOnIntent} />
+            <DesktopNav items={resolvedNavItems} pathname={pathname} onPrefetch={prefetchOnIntent} />
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -405,54 +312,39 @@ export default function Header({ siteName = 'APKScc', logoUrl }: HeaderProps) {
                     <span>{siteName}</span>
                   </Link>
 
-                  <nav className="flex-grow mt-4" aria-label="移动主导航">
+                  <nav className="flex-grow mt-4 overflow-y-auto" aria-label="移动主导航">
                     <ul className="flex flex-col space-y-1 px-4">
-                      {navItems.map((item) => (
-                        <li key={item.label}>
-                          <SheetClose asChild>
-                            <Link
-                              href={item.href}
-                              className={`flex w-full items-center justify-start gap-2 rounded-md px-2 py-2.5 text-base font-medium transition-colors ${
-                                isNavItemActive(item.href)
-                                  ? 'bg-primary text-primary-foreground'
-                                  : 'text-foreground/80 hover:bg-muted/50 hover:text-primary'
-                              }`}
-                            >
-                              {item.icon && <item.icon size={18} />}
-                              {item.label}
-                            </Link>
-                          </SheetClose>
-                        </li>
-                      ))}
+                      <MobileNavList
+                        items={resolvedNavItems}
+                        pathname={pathname}
+                        onPrefetch={prefetchOnIntent}
+                        onCloseDrawer={() => setMobileMenuOpen(false)}
+                      />
 
                       {!isAuthenticated && (
                         <li className="pt-2">
                           <div className="grid grid-cols-2 gap-2">
-                            <SheetClose asChild>
-                              <Button
-                                variant="outline"
-                                className="h-10 rounded-xl text-sm font-medium"
-                                onClick={() => {
-                                  setMobileMenuOpen(false);
-                                  openAuthModal('login');
-                                }}
-                              >
-                                <LogIn size={16} className="mr-1.5" />
-                                登录
-                              </Button>
-                            </SheetClose>
-                            <SheetClose asChild>
-                              <Button
-                                className="h-10 rounded-xl text-sm font-medium shadow-sm"
-                                onClick={() => {
-                                  setMobileMenuOpen(false);
-                                  openAuthModal('register');
-                                }}
-                              >
-                                <UserPlus size={16} className="mr-1.5" />
-                                注册
-                              </Button>
-                            </SheetClose>
+                            <Button
+                              variant="outline"
+                              className="h-10 rounded-xl text-sm font-medium"
+                              onClick={() => {
+                                setMobileMenuOpen(false);
+                                openAuthModal('login');
+                              }}
+                            >
+                              <LogIn size={16} className="mr-1.5" />
+                              登录
+                            </Button>
+                            <Button
+                              className="h-10 rounded-xl text-sm font-medium shadow-sm"
+                              onClick={() => {
+                                setMobileMenuOpen(false);
+                                openAuthModal('register');
+                              }}
+                            >
+                              <UserPlus size={16} className="mr-1.5" />
+                              注册
+                            </Button>
                           </div>
                         </li>
                       )}

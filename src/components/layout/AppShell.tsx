@@ -25,6 +25,7 @@ export default function AppShell({ children, siteName, logoUrl, siteConfig }: Ap
   const isCommunityPage = pathname === '/community';
   const isCommunityTopicsPage = pathname === '/community/topics';
   const isCommunityPostPage = pathname.startsWith('/community/post/');
+  const isAiPage = pathname === '/ai' || pathname.startsWith('/ai/');
   const isHomePage = pathname === '/';
 
   return (
@@ -46,7 +47,7 @@ export default function AppShell({ children, siteName, logoUrl, siteConfig }: Ap
         <>
           {/* Header 的 containing block 是这个包裹层，sticky 必须挂在这里，挂在 Header 上会随页面滚走。 */}
           <div className="sticky top-0 z-50 hidden lg:block">
-            <Header siteName={siteName} logoUrl={logoUrl} />
+            <Header siteName={siteName} logoUrl={logoUrl} navItems={siteConfig?.nav_items} />
           </div>
           <main id="main-content" className="min-h-screen flex-grow">{children}</main>
           <div className="hidden lg:block">
@@ -55,13 +56,15 @@ export default function AppShell({ children, siteName, logoUrl, siteConfig }: Ap
         </>
       ) : (
         <>
-          <Header siteName={siteName} logoUrl={logoUrl} />
+          <Header siteName={siteName} logoUrl={logoUrl} navItems={siteConfig?.nav_items} />
           <main
             id="main-content"
             className={
               isCommunityTopicsPage
                 ? 'min-h-screen flex-grow overflow-x-hidden px-0 py-0'
-                : isCommunityPage
+                : isAiPage
+                  ? 'min-h-[calc(100vh-4rem)] flex-grow overflow-x-hidden px-0 py-0'
+                  : isCommunityPage
                   ? 'min-h-[calc(100vh-4rem)] flex-grow px-0 py-0'
                   : isCommunityPostPage
                     ? 'container mx-auto min-h-[calc(100vh-4rem)] flex-grow px-3 py-3 sm:px-4 sm:py-5'

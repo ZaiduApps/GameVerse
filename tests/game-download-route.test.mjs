@@ -57,6 +57,60 @@ test('JSON-LD InstallAction.target 恒等于页面 canonical URL', async () => {
 
 test('渠道判定与弹窗共用同一份实现（APKPure / Android 定向都引导去 App）', () => {
   assert.equal(shouldGuideToApp(resource({ code: 'apkpure', channel: { name: 'APKPure' } })), true);
+  assert.equal(
+    shouldGuideToApp(
+      resource({
+        code: 'apkpure_three_parties',
+        channel: {
+          name: 'apkpure',
+          code: 'apkpure_three_parties',
+          type: 'apkpure_three_parties',
+          url_prefix: 'acbox://open?open_mode=webview',
+          platform_scopes: ['android'],
+        },
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    shouldGuideToApp(
+      resource({
+        code: 'custom_app_only',
+        channel: { name: '仅 App 渠道', platform_scopes: ['android'] },
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    shouldGuideToApp(
+      resource({
+        code: 'third_party',
+        channel: {
+          name: '123云盘',
+          code: 'third_party',
+          type: 'third_party',
+          url_prefix: 'https://www.123684.com/s/',
+          description: '☀️转存保存后免费极速下载',
+          platform_scopes: ['android', 'web'],
+        },
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    shouldGuideToApp(
+      resource({
+        code: 'official_site',
+        channel: {
+          name: '官网下载',
+          description: '提供 Android APK 直链下载',
+          url_prefix: 'https://dl.apks.cc/',
+          platform_scopes: ['android', 'web'],
+        },
+      }),
+    ),
+    false,
+  );
   assert.equal(shouldGuideToApp(resource({ channel: { platform_ranges: 'android-arm64' } })), true);
   assert.equal(shouldGuideToApp(resource({ channel: { description: '安卓专用' } })), true);
   assert.equal(shouldGuideToApp(resource({ code: 'official', name: '官方渠道' })), false);

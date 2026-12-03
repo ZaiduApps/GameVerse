@@ -70,6 +70,16 @@ export function buildResourceUnavailablePayload(
   };
 }
 
+export class FeedbackSubmitError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'FeedbackSubmitError';
+    this.status = status;
+  }
+}
+
 export async function submitFeedbackTicket(
   payload: Record<string, unknown>,
   token?: null | string,
@@ -90,11 +100,11 @@ export async function submitFeedbackTicket(
   if (!res.ok || json?.code !== 0) {
     const serverMessage = typeof json?.message === 'string' ? json.message.trim() : '';
     if (res.status === 429) {
-      throw new Error(serverMessage || '提交过于频繁，请稍后再试');
+      throw new FeedbackSubmitError(serverMessage || '提交过于频繁，请稍后再试', 429);
     }
     if (res.status === 409) {
-      throw new Error(serverMessage || '您近期已提交过该反馈，请勿重复提交');
+      throw new FeedbackSubmitError(serverMessage || '您近期已提交过该反馈，请勿重复提交', 409);
     }
-    throw new Error(serverMessage || `HTTP ${res.status}`);
+    throw new FeedbackSubmitError(serverMessage || `HTTP ${res.status}`, res.status);
   }
 }

@@ -96,10 +96,12 @@ export default function GameDetailActions({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  const displayGameName = resolveGameName(game);
+
   const handleShare = useCallback(async () => {
     try {
       if (navigator.share) {
-        await navigator.share({ title: resolveGameName(game) + ' - ACBOX', url: window.location.href });
+        await navigator.share({ title: displayGameName + ' - ACBOX', url: window.location.href });
         return;
       }
       if (navigator.clipboard?.writeText) {
@@ -109,7 +111,7 @@ export default function GameDetailActions({
     } catch {
       // 用户主动取消系统分享时无需提示错误。
     }
-  }, [resolveGameName(game), toast]);
+  }, [displayGameName, toast]);
 
   const handleFavoriteToggle = useCallback(() => {
     setIsFavorite((current) => {

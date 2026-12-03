@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { normalizeCommunityConfig } from '../src/lib/community-config.ts';
@@ -178,4 +179,49 @@ test('buildCommunityPageMetadata and buildCommunityJsonLdGraph emit complete saf
   const serialized = serializeJsonLd(graph.collectionJsonLd);
   assert.equal(serialized.includes('<script>'), false);
   assert.equal(serialized.includes('\\u003cscript>'), true);
+});
+
+test('toCommunityPost filters decorative emoji covers and merges media_urls', async () => {
+  const { isDecorativeCommunityImageUrl, toCommunityPost } = await import('../src/lib/community-api.ts');
+  const emojiUrl = 'https://s.w.org/images/core/emoji/17.0.2/72x72/1f62d.png';
+  const real1 = 'https://cdn.example.com/uploads/1.png';
+  const real2 = 'https://cdn.example.com/uploads/2.png';
+  const real3 = 'https://cdn.example.com/uploads/3.png';
+  const real4 = 'https://cdn.example.com/uploads/4.png';
+
+  assert.equal(isDecorativeCommunityImageUrl(emojiUrl), true);
+  assert.equal(isDecorativeCommunityImageUrl(real1), false);
+
+  const satmuxLike = toCommunityPost({
+    _id: 'satmux-1',
+    title: 'satmux',
+    content: `![emoji](${emojiUrl}) ![real](${real1})`,
+    display_cover: emojiUrl,
+    cover: emojiUrl,
+    preview_images: [emojiUrl],
+    media_urls: [emojiUrl, real1],
+  });
+  assert.equal(satmuxLike.imageUrl, real1);
+  assert.deepEqual(satmuxLike.previewImages, [real1]);
+
+  const galleryLike = toCommunityPost({
+    _id: 'gallery-1',
+    title: '巡影',
+    content: '多图帖',
+    display_cover: real1,
+    preview_images: [real1, real2, real3],
+    media_urls: [real1, real2, real3, real4],
+  });
+  assert.equal(galleryLike.imageUrl, real1);
+  assert.deepEqual(galleryLike.previewImages, [real1, real2, real3, real4]);
+});
+
+test('CommunityFeedPostCard uses full-bleed gallery with no-referrer and error fallback', () => {
+  const cardSource = readFileSync(new URL('../src/components/community/CommunityFeedPostCard.tsx', import.meta.url), 'utf8');
+  assert.equal(cardSource.includes('referrerPolicy="no-referrer"'), true);
+  assert.equal(cardSource.includes('failedImages'), true);
+  assert.equal(cardSource.includes('aspect-[4/3]'), true);
+  assert.equal(cardSource.includes('+{overflow}'), true);
+  assert.equal(cardSource.includes('row-span-2'), false);
+  assert.equal(cardSource.includes('h-auto w-auto'), false);
 });

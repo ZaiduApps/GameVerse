@@ -184,7 +184,7 @@ export default function ContentReportDialog({
             placeholder="说明具体问题，便于我们更快核对"
             onChange={(event) => setNote(event.target.value)}
           />
-          <p className="text-right text-[11px] text-muted-foreground">{note.length}/200</p>
+          <p className="text-right text-xs text-muted-foreground">{note.length}/200</p>
         </div>
       </AppModal>
     </>

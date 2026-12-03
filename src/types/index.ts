@@ -490,6 +490,19 @@ export interface GamePageSnapshot extends GameDetailData {
   } | null;
 }
 
+export interface SiteNavItem {
+  id: string;
+  label: string;
+  href?: string;
+  icon?: string;
+  open_in_new_tab?: boolean;
+  variant?: 'default' | 'antigravity';
+  priority?: 'primary' | 'secondary';
+  enabled?: boolean;
+  description?: string;
+  children?: SiteNavItem[];
+}
+
 // New type for Global Site Configuration
 export interface SiteConfig {
   key?: string;
@@ -537,6 +550,7 @@ export interface SiteConfig {
       sort: number;
     }[];
   }[];
+  nav_items?: SiteNavItem[];
   app_seo?: {
     app_title_template: string;
     app_description_template: string;

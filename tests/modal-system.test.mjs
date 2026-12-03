@@ -35,12 +35,15 @@ const {
   isAppLatestFollowChannel,
   isChannelVersionStale,
   resolveChannelDisplayVersion,
+  shouldGuideToApp,
   sortDownloadResourcesForDialog,
 } = await import('../src/lib/game-download-channel.ts');
 
 const {
   checkFeedbackThrottle,
+  isFeedbackOnCooldown,
   recordFeedbackSubmission,
+  resetFeedbackThrottleState,
 } = await import('../src/lib/feedback-throttle.ts');
 
 test('AppModal 与 Dialog 底座提供统一圆角、边框与可滚动正文容器', () => {
@@ -112,6 +115,18 @@ test('apkpure / AC盒子直装渠道始终跟随商店最新版本、永不标�
     version_relation: 'current',
     channel: { _id: 'ch-current', name: '官方直连', icon: '', code: 'official_site' },
   };
+  const pan123Direct = {
+    _id: 'res-pan123',
+    version: '4.7.0',
+    version_relation: 'current',
+    channel: {
+      _id: 'ch-pan123',
+      name: '123云盘',
+      icon: '',
+      code: 'third_party',
+      platform_scopes: ['android', 'web'],
+    },
+  };
   const apkpureResource = {
     _id: 'res-apkpure',
     version: '4.3',
@@ -120,6 +135,8 @@ test('apkpure / AC盒子直装渠道始终跟随商店最新版本、永不标�
   };
 
   assert.equal(isAppLatestFollowChannel(apkpureResource), true);
+  assert.equal(isAppLatestFollowChannel(pan123Direct), false);
+  assert.equal(shouldGuideToApp(pan123Direct), false);
   assert.equal(resolveChannelDisplayVersion(apkpureResource, '4.7.0'), '4.7.0');
   assert.equal(isChannelVersionStale(apkpureResource, '4.7.0'), false);
   assert.equal(isChannelVersionStale(staleResource, '4.7.0'), true);
@@ -128,41 +145,54 @@ test('apkpure / AC盒子直装渠道始终跟随商店最新版本、永不标�
     staleResource,
     normalDirect,
     currentDirect,
+    pan123Direct,
     apkpureResource,
   ]);
   assert.deepEqual(
     sorted.map((item) => item._id),
-    ['res-apkpure', 'res-current', 'res-other', 'res-stale'],
+    ['res-apkpure', 'res-current', 'res-pan123', 'res-other', 'res-stale'],
   );
 });
 
-test('feedback-throttle 支持冷却时间与突发次数限制', async () => {
+test('feedback-throttle 支持单目标冷却、跨目标全局突发限制与只读冷却查询', async () => {
+  resetFeedbackThrottleState();
+
   const cooldownKey = `test-cooldown-${Date.now()}-${Math.random()}`;
+  assert.equal(isFeedbackOnCooldown(cooldownKey, 5_000), false);
   assert.equal(checkFeedbackThrottle(cooldownKey, { cooldownMs: 5_000, windowMs: 60_000, maxPerWindow: 3 }).allowed, true);
   recordFeedbackSubmission(cooldownKey);
+  assert.equal(isFeedbackOnCooldown(cooldownKey, 5_000), true);
+
   const blockedCooldown = checkFeedbackThrottle(cooldownKey, { cooldownMs: 5_000, windowMs: 60_000, maxPerWindow: 3 });
   assert.equal(blockedCooldown.allowed, false);
   assert.equal(blockedCooldown.reason, 'cooldown');
   assert.ok(blockedCooldown.retryAfterSec >= 1);
 
-  const burstKey = `test-burst-${Date.now()}-${Math.random()}`;
-  recordFeedbackSubmission(burstKey);
-  recordFeedbackSubmission(burstKey);
-  recordFeedbackSubmission(burstKey);
-  const blockedBurst = checkFeedbackThrottle(burstKey, { cooldownMs: 0, windowMs: 60_000, maxPerWindow: 3 });
-  assert.equal(blockedBurst.allowed, false);
-  assert.equal(blockedBurst.reason, 'burst');
-  assert.ok(blockedBurst.retryAfterSec >= 1);
+  resetFeedbackThrottleState();
+  recordFeedbackSubmission('res-a');
+  recordFeedbackSubmission('res-b');
+  recordFeedbackSubmission('res-c');
+  const blockedGlobalBurst = checkFeedbackThrottle('res-d', { cooldownMs: 5_000, windowMs: 60_000, maxPerWindow: 3 });
+  assert.equal(blockedGlobalBurst.allowed, false);
+  assert.equal(blockedGlobalBurst.reason, 'burst');
+  assert.ok(blockedGlobalBurst.retryAfterSec >= 1);
+
+  resetFeedbackThrottleState();
 });
 
-test('GameDownloadDialog 集成免登录一键「反馈不可用」与节流保护', () => {
+test('GameDownloadDialog 集成免登录一键「反馈不可用」、409 去重同步、图标前置与字号规范', () => {
   assert.match(downloadDialogSource, /data-acbox-action="game_download_resource_report"/);
   assert.match(downloadDialogSource, /反馈不可用/);
   assert.match(downloadDialogSource, /已反馈不可用/);
   assert.match(downloadDialogSource, /checkFeedbackThrottle\(/);
+  assert.match(downloadDialogSource, /isFeedbackOnCooldown\(/);
+  assert.match(downloadDialogSource, /FeedbackSubmitError/);
+  assert.match(downloadDialogSource, /err\.status === 409/);
   assert.match(downloadDialogSource, /recordFeedbackSubmission\(/);
   assert.match(downloadDialogSource, /buildResourceUnavailablePayload\(/);
   assert.match(downloadDialogSource, /submitFeedbackTicket\(payload,\s*token \|\| undefined\)/);
+  assert.match(downloadDialogSource, /<ArrowUpRight[^>]*\/>\s*<span>推荐直装<\/span>/);
+  assert.doesNotMatch(downloadDialogSource, /text-\[1[01]px\]/);
   assert.doesNotMatch(downloadDialogSource, /ContentReportDialog/);
 });
 

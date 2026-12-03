@@ -1229,7 +1229,6 @@ export default function CommunityPageView({
               index={index}
               canManage={canManage}
               hideLinkShortcuts
-              imageLayout="natural"
               moderationBusy={moderationPostId === String(post.id || '').trim()}
               onHide={handleHidePost}
               onDelete={handleDeletePost}

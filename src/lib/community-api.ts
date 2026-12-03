@@ -316,12 +316,32 @@ function extractSummary(
   return source.length > maxLength ? `${source.slice(0, maxLength)}...` : source;
 }
 
+export function isDecorativeCommunityImageUrl(url: string): boolean {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return false;
+  return (
+    /https?:\/\/s\.w\.org\/images\/core\/emoji\//i.test(trimmed) ||
+    /https?:\/\/twemoji\.maxcdn\.com\//i.test(trimmed) ||
+    /\/twemoji\//i.test(trimmed) ||
+    /\/emoji\/[^?#]*\/\d+x\d+\//i.test(trimmed) ||
+    /\/favicon\.ico(\?.*)?$/i.test(trimmed) ||
+    /https?:\/\/(?:www\.)?google\.com\/s2\/favicons/i.test(trimmed) ||
+    /https?:\/\/icons\.duckduckgo\.com\/ip[23]\//i.test(trimmed) ||
+    /https?:\/\/img\.shields\.io\//i.test(trimmed) ||
+    /https?:\/\/badgen\.net\//i.test(trimmed)
+  );
+}
+
 function extractFirstImageFromText(text: string): string | undefined {
   const searchableText = stripCommunityMarkdownCodeSegments(text);
-  const markdownMatch = searchableText.match(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+[^)]*)?\)/i);
-  if (markdownMatch?.[1]) return markdownMatch[1];
-  const htmlMatch = searchableText.match(/<img[^>]*src=["'](https?:\/\/[^"']+)["'][^>]*>/i);
-  if (htmlMatch?.[1]) return htmlMatch[1];
+  for (const match of searchableText.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+[^)]*)?\)/gi)) {
+    const candidate = String(match[1] || '').trim();
+    if (candidate && !isDecorativeCommunityImageUrl(candidate)) return candidate;
+  }
+  for (const match of searchableText.matchAll(/<img[^>]*src=["'](https?:\/\/[^"']+)["'][^>]*>/gi)) {
+    const candidate = String(match[1] || '').trim();
+    if (candidate && !isDecorativeCommunityImageUrl(candidate)) return candidate;
+  }
   return undefined;
 }
 
@@ -330,12 +350,20 @@ export function toCommunityPost(item: ApiCommunityPost): CommunityPost {
   const rawSummary = String(item.summary || '').trim();
   const content = rawContent || rawSummary || '暂无内容';
   const summary = extractSummary(rawSummary, rawContent);
-  const firstImage = (item.display_cover || item.cover || item.media_urls?.[0] || extractFirstImageFromText(rawContent)) || undefined;
-  const previewImages = Array.isArray(item.preview_images) && item.preview_images.length > 0
-    ? item.preview_images.slice(0, 9)
-    : Array.isArray(item.media_urls) && item.media_urls.length > 0
-      ? item.media_urls.slice(0, 9)
-      : firstImage ? [firstImage] : [];
+  const candidatePool = [
+    item.display_cover,
+    item.cover,
+    ...(Array.isArray(item.preview_images) ? item.preview_images : []),
+    ...(Array.isArray(item.media_urls) ? item.media_urls : []),
+  ]
+    .map((url) => String(url || '').trim())
+    .filter((url) => Boolean(url) && !isDecorativeCommunityImageUrl(url));
+  const fallbackFromContent = extractFirstImageFromText(rawContent);
+  if (fallbackFromContent && !candidatePool.includes(fallbackFromContent)) {
+    candidatePool.push(fallbackFromContent);
+  }
+  const previewImages = Array.from(new Set(candidatePool)).slice(0, 9);
+  const firstImage = previewImages[0] || undefined;
   const topicNames = [
     item.topic_info?.name,
     ...((item.topic_infos || []).map((topic) => topic?.name) || []),

@@ -17,6 +17,7 @@ const DEFAULT_COOLDOWN_MS = 30_000;
 const DEFAULT_WINDOW_MS = 120_000;
 const DEFAULT_MAX_PER_WINDOW = 3;
 const STORAGE_KEY_PREFIX = 'acbox:feedback-throttle:';
+const GLOBAL_BUCKET_KEY = '__global__';
 const MAX_RETENTION_MS = 10 * 60_000;
 
 const memoryStore = new Map<string, number[]>();
@@ -98,9 +99,18 @@ export function checkFeedbackThrottle(
 
   if (windowMs > 0) {
     const windowStart = now - windowMs;
-    const inWindow = timestamps.filter((ts) => ts > windowStart);
-    if (inWindow.length >= maxPerWindow) {
-      const oldest = inWindow[0];
+    const actionInWindow = timestamps.filter((ts) => ts > windowStart);
+    const globalInWindow = readTimestamps(GLOBAL_BUCKET_KEY, now).filter(
+      (ts) => ts > windowStart,
+    );
+    const burstSource =
+      globalInWindow.length >= maxPerWindow
+        ? globalInWindow
+        : actionInWindow.length >= maxPerWindow
+          ? actionInWindow
+          : null;
+    if (burstSource) {
+      const oldest = burstSource[0];
       const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
       return {
         allowed: false,
@@ -115,11 +125,53 @@ export function checkFeedbackThrottle(
 }
 
 /**
- * 记录一次成功的反馈提交时间戳，用于后续节流判断。
+ * 判断某操作当前是否仍在冷却时间内（只读，不触发提示）。
+ */
+export function isFeedbackOnCooldown(
+  actionKey: string,
+  cooldownMs: number = DEFAULT_COOLDOWN_MS,
+): boolean {
+  if (cooldownMs <= 0) return false;
+  const now = Date.now();
+  const timestamps = readTimestamps(actionKey, now);
+  if (timestamps.length === 0) return false;
+  return now - timestamps[timestamps.length - 1] < cooldownMs;
+}
+
+/**
+ * 记录一次成功的反馈提交时间戳，用于后续单目标冷却与全局突发节流判断。
  */
 export function recordFeedbackSubmission(actionKey: string): void {
   const now = Date.now();
   const existing = readTimestamps(actionKey, now);
   existing.push(now);
   writeTimestamps(actionKey, existing, now);
+
+  const globalExisting = readTimestamps(GLOBAL_BUCKET_KEY, now);
+  globalExisting.push(now);
+  writeTimestamps(GLOBAL_BUCKET_KEY, globalExisting, now);
+}
+
+/**
+ * 清空本地节流记录（主要用于测试隔离）。
+ */
+export function resetFeedbackThrottleState(): void {
+  memoryStore.clear();
+  if (typeof window !== 'undefined') {
+    try {
+      const storage = window.sessionStorage;
+      if (storage) {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const key = storage.key(i);
+          if (key && key.startsWith(STORAGE_KEY_PREFIX)) {
+            keysToRemove.push(key);
+          }
+        }
+        keysToRemove.forEach((key) => storage.removeItem(key));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
 }

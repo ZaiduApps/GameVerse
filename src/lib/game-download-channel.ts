@@ -22,6 +22,15 @@ function collectNormalizedValues(values: unknown[]): string[] {
     .map((value) => String(value).trim().toLowerCase());
 }
 
+function normalizeScopeTokens(value: unknown): string[] {
+  return collectNormalizedValues([value]).flatMap((entry) =>
+    entry
+      .split(/[\s,|/]+/)
+      .map((token) => token.trim())
+      .filter(Boolean),
+  );
+}
+
 /**
  * 判断渠道是否为「AC 盒子 / APKPure 跟随商店最新版本直装」渠道。
  */
@@ -79,6 +88,17 @@ export function isChannelVersionStale(
   return resource.version_relation === 'stale';
 }
 
+function hasAppOnlyMetadata(values: unknown[]): boolean {
+  const combined = collectNormalizedValues(values).join(' | ');
+  if (!combined) return false;
+  return (
+    combined.includes('apkpure') ||
+    combined.includes('android') ||
+    combined.includes('安卓') ||
+    combined.includes('apk')
+  );
+}
+
 /**
  * Web 侧对 APKPure / Android 定向渠道统一先做本地拦截，引导使用 AC 盒子，
  * 避免先发起 getAppDownload 请求后再发现该渠道并不适合当前 Web 端直下。
@@ -88,27 +108,31 @@ export function shouldGuideToApp(resource?: ApiDownloadResource | null): boolean
   if (isAppLatestFollowChannel(resource)) return true;
 
   const channel = resource.channel as ExtendedChannel | undefined;
-  const metadataCandidates = collectNormalizedValues([
+  if (
+    hasAppOnlyMetadata([
+      resource.platform_range,
+      resource.platform_ranges,
+      channel?.platform_range,
+      channel?.platform_ranges,
+    ])
+  ) {
+    return true;
+  }
+
+  // `platform_scopes` 由管理台显式配置为可用端列表（如 ['android', 'web'] / ['android']）。
+  // 只要显式包含 web，Web 端就走常规直下；仅当排除 web 时才拦截到 AC 盒子。
+  const platformScopes = normalizeScopeTokens(channel?.platform_scopes);
+  if (platformScopes.length > 0) {
+    return !platformScopes.includes('web');
+  }
+
+  return hasAppOnlyMetadata([
     channel?.code,
     channel?.type,
     channel?.name,
     channel?.url_prefix,
     channel?.description,
-    resource.platform_range,
-    resource.platform_ranges,
-    channel?.platform_range,
-    channel?.platform_ranges,
-    channel?.platform_scopes,
   ]);
-
-  const combinedMetadata = metadataCandidates.join(' | ');
-  const isApkPureChannel = combinedMetadata.includes('apkpure');
-  const isAndroidScoped =
-    combinedMetadata.includes('android') ||
-    combinedMetadata.includes('安卓') ||
-    combinedMetadata.includes('apk');
-
-  return isApkPureChannel || isAndroidScoped;
 }
 
 /**
