@@ -9,11 +9,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
+  COMMUNITY_ENTRY_ACTIONS,
   appendCommunityEntryParams,
   buildCommunityPostHref,
   buildGameTopicHref,
   buildGameTopicPath,
   buildLinkClickProps,
+  isCommunityEntryAction,
   toTrackingTarget,
   topicSlugFromPkg,
 } from '../src/lib/community-entry.ts';
@@ -99,6 +101,46 @@ test('link_click props 字段齐全，空值不落库', () => {
       to: '/community/topic/game-com-tencent-ig',
     },
   );
+});
+
+test('帖子关联游戏入口发 post_related_game_click，未知 action 不放行', () => {
+  assert.deepEqual(
+    buildLinkClickProps({
+      entryAction: 'post_related_game_click',
+      from: 'post_related_game_sidebar',
+      to: '/app/com.tencent.ig',
+      pkg: 'com.tencent.ig',
+    }),
+    {
+      entry_action: 'post_related_game_click',
+      from: 'post_related_game_sidebar',
+      to: '/app/com.tencent.ig',
+      pkg: 'com.tencent.ig',
+    },
+  );
+
+  assert.equal(isCommunityEntryAction('post_related_game_click'), true);
+  assert.equal(isCommunityEntryAction('post_related_download_click'), false);
+  assert.equal(isCommunityEntryAction(''), false);
+  assert.equal(isCommunityEntryAction(null), false);
+  // 口径只允许已知入口动作，新增值必须同步本测试，防止事件被悄悄扩大。
+  assert.deepEqual([...COMMUNITY_ENTRY_ACTIONS], [
+    'detail_post_click',
+    'detail_topic_cta',
+    'detail_tab',
+    'topic_announcement_cta',
+    'topic_post_click',
+    'post_related_game_click',
+  ]);
+});
+
+test('详情页帖子两处关联游戏入口都上报且 from 区分位置', async () => {
+  const viewSource = await readSource(
+    '../src/app/community/post/[id]/CommunityPostDetailView.tsx',
+  );
+  assert.match(viewSource, /entryAction: 'post_related_game_click'/);
+  assert.match(viewSource, /handleRelatedAppClick\('post_related_game_sidebar'\)/);
+  assert.match(viewSource, /handleRelatedAppClick\('post_related_game_inline'\)/);
 });
 
 test('详情页把三个入口都接到固定话题，移动端 Tab 改为路由跳转', async () => {

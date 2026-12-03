@@ -16,6 +16,7 @@ import { trackedApiFetch } from '@/lib/api';
 import { COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS } from '@/lib/community-link-policy';
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
 import { hasValidCommunityReturnIntent, requestCommunityReturnRestore } from '@/lib/community-return';
+import { reportCommunityLinkClick } from '@/lib/link-click-tracking';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -1133,6 +1134,16 @@ export default function CommunityPostDetailView({
 
   const relatedApp = post.relatedApp;
   const relatedAppHref = relatedApp?.pkg ? `/app/${relatedApp.pkg}` : undefined;
+  const handleRelatedAppClick = (from: string) => {
+    const pkg = String(relatedApp?.pkg || '').trim();
+    if (!pkg || !relatedAppHref) return;
+    reportCommunityLinkClick({
+      entryAction: 'post_related_game_click',
+      from,
+      to: relatedAppHref,
+      pkg,
+    });
+  };
   const relatedAppPrimaryTag = relatedApp?.regionTag || relatedApp?.tags?.[0] || (relatedApp?.pkg ? '国际服' : '');
   const handleTocJump = (headingId: string) => {
     const element = document.getElementById(headingId);
@@ -1837,6 +1848,7 @@ export default function CommunityPostDetailView({
                         <Link
                           href={relatedAppHref}
                           prefetch={false}
+                          onClick={() => handleRelatedAppClick('post_related_game_sidebar')}
                           data-acbox-action="community_post_related_game_detail"
                           data-acbox-label={relatedApp?.pkg || post.id}
                         >
@@ -2016,6 +2028,7 @@ export default function CommunityPostDetailView({
                         <Link
                           href={relatedAppHref}
                           prefetch={false}
+                          onClick={() => handleRelatedAppClick('post_related_game_inline')}
                           data-acbox-action="community_post_related_game_detail"
                           data-acbox-label={relatedApp?.pkg || post.id}
                         >

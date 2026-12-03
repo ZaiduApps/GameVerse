@@ -5,12 +5,24 @@
  * 归因字段只有一套：entry_action / pkg / from / to / topic_slug，避免每个入口各造一套指标。
  */
 
-export type CommunityEntryAction =
-  | 'detail_post_click'
-  | 'detail_topic_cta'
-  | 'detail_tab'
-  | 'topic_announcement_cta'
-  | 'topic_post_click';
+export const COMMUNITY_ENTRY_ACTIONS = [
+  'detail_post_click',
+  'detail_topic_cta',
+  'detail_tab',
+  'topic_announcement_cta',
+  'topic_post_click',
+  'post_related_game_click',
+] as const;
+
+export type CommunityEntryAction = (typeof COMMUNITY_ENTRY_ACTIONS)[number];
+
+/** 运行时白名单：口径只认这里列出的入口动作，未知值不产生 link_click。 */
+export function isCommunityEntryAction(value: unknown): value is CommunityEntryAction {
+  return (
+    typeof value === 'string' &&
+    (COMMUNITY_ENTRY_ACTIONS as readonly string[]).includes(value)
+  );
+}
 
 export interface CommunityEntryParams {
   /** 入口位置，如 detail_section / detail_guide / detail_tab / topic_board。 */
