@@ -47,7 +47,7 @@
     "test:resource-signature": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/resource-signature.test.mjs",
     "test:my-downloads": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/my-downloads.test.mjs",
     "test:download-tracking": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/download-click-tracking.test.mjs",
-    "test:download-failure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/download-retry.test.mjs tests/download-request.test.mjs tests/download-failure-alert.test.mjs tests/download-click-tracking.test.mjs",
+    "test:download-failure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/download-retry.test.mjs tests/download-request.test.mjs tests/download-issued-request.test.mjs tests/download-failure-alert.test.mjs tests/download-click-tracking.test.mjs",
     "test:download-error": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/download-error-notice.test.mjs",
     "test:install-help": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/install-troubleshooting.test.mjs",
     "test:content-report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/helpers/alias-loader.mjs --test tests/content-report.test.mjs",

@@ -6,7 +6,10 @@ import {
   describeDownloadErrorPage,
   renderDownloadErrorPage,
 } from '@/lib/download-error-page';
-import { DOWNLOAD_REQUEST_TIMEOUT_MS } from '@/lib/download-request';
+import {
+  requestDownloadIssuedUrl,
+  type DownloadIssuedRequestOutcome,
+} from '@/lib/download-issued-request';
 import {
   resolveDownloadLandingMode,
   resolveDownloadPagePath,
@@ -14,7 +17,7 @@ import {
 } from '@/lib/download-landing';
 import {
   decideDownloadRedirect,
-  type DownloadIssueResult,
+  resolveIssuedDownloadUrl,
 } from '@/lib/game-download-redirect';
 
 /**
@@ -32,13 +35,12 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /**
- * 3 秒失败可见（待决策 #140）：与弹窗共用同一个渠道请求上限
- * （2500ms + 渲染余量），上游超时就回详情页的失败提示，
- * 不把用户挂在「点了没反应」的等待里。
+ * 3 秒失败可见（待决策 #140）：上游请求总预算 2800ms（含 1 次重试），
+ * 超时就回详情页的失败提示，不把用户挂在「点了没反应」的等待里。
+ * 预算与重试规则见 `@/lib/download-issued-request`。
  */
-const DOWNLOAD_API_TIMEOUT_MS = DOWNLOAD_REQUEST_TIMEOUT_MS;
-const VISITOR_UA_MAX_LENGTH = 256;
 const NO_STORE = { 'cache-control': 'no-store' } as const;
+const VISITOR_UA_MAX_LENGTH = 256;
 /**
  * 下载中转端点不进索引（待决策 #74）：它 302 到网盘/CDN，目标文件死了就是
  * 一条死链，被收录只会给 Bing 的 Crawl Errors 添数。`follow` 保留，
@@ -75,22 +77,55 @@ export async function GET(
       : normalizeDownloadPagePath(landingTarget?.pagePath) ||
         normalizeDownloadPagePath(`/app/${encodeURIComponent(String(params?.id || ''))}`);
 
+  // 发起请求的结果单独留存：`decideDownloadRedirect` 只消费 `{ok, payload}`，
+  // 而 attempts / elapsed_ms / 失败分类只在这里落日志（24h 巡检口径）。
+  const issuedState: { current: DownloadIssuedRequestOutcome | null } = { current: null };
   const decision = await decideDownloadRedirect({
     id: params?.id,
     channelId: params?.channelId,
-    requestIssuedUrl: (body) =>
-      requestIssuedDownloadUrl(body, request, requestId, downloadPagePath),
+    requestIssuedUrl: async (body) => {
+      const outcome = await requestDownloadIssuedUrl({
+        endpoint: apiUrl('/game/getAppDownload'),
+        body,
+        headers: buildIssuedHeaders(request, requestId, downloadPagePath),
+      });
+      issuedState.current = outcome;
+      return outcome.result;
+    },
   });
+
+  const issued = issuedState.current;
+  const issuedUrl = issued?.result.ok
+    ? resolveIssuedDownloadUrl(issued.result.payload)
+    : null;
+  const logBase = {
+    request_id: requestId,
+    channel_id: String(params?.channelId || '').slice(0, 64),
+    attempts: issued?.attempts ?? 0,
+    elapsed_ms: issued?.elapsedMs ?? 0,
+    aborted: issued?.aborted ?? false,
+  };
+
+  if (issued && !issuedUrl) {
+    // 失败聚合日志的事件名保持不变，hk 巡检继续按这个 grep；新增 attempts/outcome。
+    console.error('[download-redirect] interface request failed', {
+      ...logBase,
+      outcome: 'error_page',
+      failure: issued.failure ?? 'no_url',
+      ...(issued.status !== undefined ? { status: issued.status } : {}),
+      ...(issued.error ? { error: issued.error } : {}),
+    });
+  }
 
   if (decision.kind === 'error_page') {
     // 显式错误页，不是裸 400/404 纯文本：说明原因 + 给出口 + noindex。
     const copy = describeDownloadErrorPage(decision.failure);
     console.error('[download-redirect] explicit error page', {
-      request_id: requestId,
+      ...logBase,
+      outcome: 'error_page',
       status: copy.status,
       failure: decision.failure,
       app_id: String(params?.id || '').slice(0, 160),
-      channel_id: String(params?.channelId || '').slice(0, 64),
     });
     return new NextResponse(
       renderDownloadErrorPage({
@@ -113,62 +148,31 @@ export async function GET(
   }
 
   // 302 绝不能被 CDN / 浏览器缓存，否则计数与换渠道都失真。
+  if (issuedUrl) {
+    console.info('[download-redirect] issued', { ...logBase, outcome: 'success' });
+  }
   return new NextResponse(null, {
     status: 302,
     headers: { ...NO_STORE, ...NO_INDEX, location: decision.location },
   });
 }
 
-async function requestIssuedDownloadUrl(
-  body: Record<string, string>,
+function buildIssuedHeaders(
   request: NextRequest,
   requestId: string,
   pagePath: string,
-): Promise<DownloadIssueResult> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DOWNLOAD_API_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(apiUrl('/game/getAppDownload'), {
-      method: 'POST',
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: {
-        'content-type': 'application/json',
-        // 来源位：区分「服务端直出」与弹窗/原生 App，统计上必须能拆开。
-        'x-ac-surface': 'detail_ssr',
-        // 点击来源（待决策 #145）：这个 302 入口由详情页直链渲染，归 detail。
-        'x-ac-click-source': 'detail',
-        // 页面路径：失败/签发事件按页面归因（待决策 #140）。
-        ...(pagePath ? { 'x-ac-path': pagePath } : {}),
-        // 真实访客 UA 转发给 interface：本请求的 UA 是 Next 的 fetch，不能用来判机器人。
-        'x-ac-visitor-ua': resolveVisitorUserAgent(request),
-        'x-request-id': requestId,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      console.error('[download-redirect] interface responded with error', {
-        request_id: requestId,
-        status: response.status,
-        channel_id: body.channel_id,
-      });
-      return { ok: false };
-    }
-
-    return { ok: true, payload: await response.json() };
-  } catch (error) {
-    console.error('[download-redirect] interface request failed', {
-      request_id: requestId,
-      channel_id: body.channel_id,
-      aborted: controller.signal.aborted,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return { ok: false };
-  } finally {
-    clearTimeout(timer);
-  }
+): Record<string, string> {
+  return {
+    // 来源位：区分「服务端直出」与弹窗/原生 App，统计上必须能拆开。
+    'x-ac-surface': 'detail_ssr',
+    // 点击来源（待决策 #145）：这个 302 入口由详情页直链渲染，归 detail。
+    'x-ac-click-source': 'detail',
+    // 页面路径：失败/签发事件按页面归因（待决策 #140）。
+    ...(pagePath ? { 'x-ac-path': pagePath } : {}),
+    // 真实访客 UA 转发给 interface：本请求的 UA 是 Next 的 fetch，不能用来判机器人。
+    'x-ac-visitor-ua': resolveVisitorUserAgent(request),
+    'x-request-id': requestId,
+  };
 }
 
 function resolveVisitorUserAgent(request: NextRequest): string {

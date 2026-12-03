@@ -500,11 +500,12 @@ test('落地页路径与 x-ac-path：站内入口仍记详情页，落地页来�
 });
 
 test('route handler 与详情页接线符合派发单约束（源码级）', async () => {
-  const [routeSource, viewSource, dialogSource, requestSource] = await Promise.all([
+  const [routeSource, viewSource, dialogSource, requestSource, issuedSource] = await Promise.all([
     readSource('../src/app/app/[id]/download/[channelId]/route.ts'),
     readSource('../src/app/app/[id]/GameDetailView.tsx'),
     readSource('../src/components/game-download-dialog.tsx'),
     readSource('../src/lib/download-request.ts'),
+    readSource('../src/lib/download-issued-request.ts'),
   ]);
 
   // 302 链路：force-dynamic + no-store + 带着来源位与访客 UA 去调现有 POST 接口
@@ -518,10 +519,18 @@ test('route handler 与详情页接线符合派发单约束（源码级）', asy
   assert.match(routeSource, /normalizeDownloadPagePath/);
   // 来源维度（#145）：302 入口由详情页直链渲染，签发事件带 detail。
   assert.match(routeSource, /'x-ac-click-source': 'detail'/);
-  // 3 秒内失败可见（#140）：与弹窗共用同一个请求上限（2500ms + 渲染余量）。
-  assert.match(routeSource, /const DOWNLOAD_API_TIMEOUT_MS = DOWNLOAD_REQUEST_TIMEOUT_MS/);
-  assert.match(routeSource, /AbortController/);
+  // 3 秒内失败可见（#140）：预算与重试在独立请求层，route 只做编排。
+  assert.match(routeSource, /requestDownloadIssuedUrl\(/);
   assert.match(routeSource, /apiUrl\('\/game\/getAppDownload'\)/);
+  assert.doesNotMatch(routeSource, /AbortController/);
+  assert.match(issuedSource, /DOWNLOAD_ISSUED_TOTAL_BUDGET_MS = 2800/);
+  assert.match(issuedSource, /DOWNLOAD_ISSUED_FIRST_ATTEMPT_MS = 1500/);
+  assert.match(issuedSource, /AbortController/);
+  // 失败聚合日志事件名不变，新增 attempts / elapsed_ms / outcome 便于 24h 巡检。
+  assert.match(routeSource, /'\[download-redirect\] interface request failed'/);
+  assert.match(routeSource, /attempts: issued\?\.attempts \?\? 0/);
+  assert.match(routeSource, /elapsed_ms: issued\?\.elapsedMs \?\? 0/);
+  assert.match(routeSource, /outcome: 'error_page'/);
   assert.doesNotMatch(routeSource, /NextResponse\.redirect/);
   // 落地页分流（#179）：307 只在开关非 off 且判定为浏览器导航时触发，默认档不生效。
   assert.match(routeSource, /process\.env\.DOWNLOAD_LANDING_MODE/);
