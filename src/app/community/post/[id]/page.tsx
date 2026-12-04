@@ -11,6 +11,7 @@ import {
   type CommunityCommentThread,
 } from '@/lib/community-api';
 import { COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS } from '@/lib/community-link-policy';
+import { getPostMentionedGames } from '@/lib/community-post-games-server';
 import {
   buildCommunityPostDiscussionJsonLd,
   buildCommunityPostSeoDescription,
@@ -138,6 +139,15 @@ export default async function CommunityPostPage({
   const canonicalPath = `/community/post/${encodeURIComponent(postId)}`;
   const canonicalUrl = absoluteUrl(canonicalPath);
   const communityPost = post as CommunityPost;
+  // 「帖中提到的游戏」是可选增强：目录/详情接口失败时返回空数组，模块整块不渲染。
+  // 关联游戏已经在正文下方单独展示，这里去重，避免同一游戏出现两次。
+  const relatedPkg = String(communityPost.relatedApp?.pkg || '').trim().toLowerCase();
+  const mentionedGames = (
+    await getPostMentionedGames({
+      title: communityPost.title,
+      content: communityPost.content,
+    })
+  ).filter((game) => game.pkg.toLowerCase() !== relatedPkg);
   const initialRenderedContent = buildRenderedMarkdownDocument(communityPost.content, {
     preset: 'detail',
     blockedLinkHosts: COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS,
@@ -200,6 +210,7 @@ export default async function CommunityPostPage({
         initialComments={apiComments as CommunityCommentThread[]}
         initialRenderedContent={initialRenderedContent}
         relatedPosts={relatedPosts}
+        mentionedGames={mentionedGames}
       />
     </>
   );

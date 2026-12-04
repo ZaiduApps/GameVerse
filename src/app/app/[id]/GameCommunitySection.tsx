@@ -53,7 +53,8 @@ async function fetchFeed(game: GameCommunitySectionProps['game'], sort: 'latest'
     appId: game._id,
     pkg: game.pkg || undefined,
     gameName: resolveGameName(game),
-    maxQueryCandidates: 2,
+    // app_id → 游戏名 → 正文包名：前两个都取不到时，再用包名补「提到该游戏」的帖子。
+    maxQueryCandidates: 3,
     fetchOptions: {
       cache: 'force-cache',
       // 与根布局站点配置的刷新周期一致，避免可选社区流把整页 ISR 缩短为两分钟。

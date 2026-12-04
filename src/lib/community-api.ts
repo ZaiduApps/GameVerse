@@ -1058,6 +1058,14 @@ const matchesRelatedGame = (
   if (optionAppId && postAppId && postAppId === optionAppId) return true;
   if (optionPkg && postPkg && postPkg === optionPkg) return true;
 
+  if (optionPkg) {
+    const title = (post.title || '').toLowerCase();
+    const content = (post.content || '').toLowerCase();
+    // 正文/标题里直接写了包名的帖子同样算「提到该游戏」：游戏详情页「社区动态」
+    // 依赖这条回链，不能只认 app_info 绑定。
+    if (title.includes(optionPkg) || content.includes(optionPkg)) return true;
+  }
+
   if (optionName) {
     const title = (post.title || '').toLowerCase();
     const content = (post.content || '').toLowerCase();
@@ -1116,10 +1124,18 @@ export async function getCommunityPostsByGame(
   // 过滤时完全一致），于是每张详情页都先浪费一次全站请求，再由
   // matchesRelatedGame 在客户端兜底筛选。
   // 候选顺序即优先级：app_id 精确命中 → q 走服务端标题/摘要/正文检索 →
-  // 全站流只作最后兜底（那时模糊匹配才有意义）。
+  // 正文包名回链 → 全站流只作最后兜底（那时模糊匹配才有意义）。
   const queryCandidates: URLSearchParams[] = [];
   if (options.appId) queryCandidates.push(new URLSearchParams([...baseEntries, ['app_id', options.appId]]));
   if (options.gameName) queryCandidates.push(new URLSearchParams([...baseEntries, ['q', options.gameName]]));
+  const pkgKeyword = String(options.pkg || '').trim();
+  if (pkgKeyword) {
+    // 包名回链要检查正文是否真的写了 pkg，card 视图不带 content，这一路必须取 full。
+    const pkgEntries = baseEntries.map(([key, value]) =>
+      key === 'view' ? (['view', 'full'] as [string, string]) : ([key, value] as [string, string]),
+    );
+    queryCandidates.push(new URLSearchParams([...pkgEntries, ['q', pkgKeyword]]));
+  }
   queryCandidates.push(new URLSearchParams(baseEntries));
 
   const maxQueryCandidates = Math.max(

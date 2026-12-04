@@ -60,7 +60,9 @@
     "seo:audit": "node scripts/seo-daily-audit.mjs",
     "seo:write-game": "node scripts/seo-write-game.mjs",
     "preinstall": "node -e \"const ua=process.env.npm_config_user_agent||'';if(ua.indexOf('pnpm/')!==0){console.error('[preinstall] 本项目只允许使用 pnpm 安装依赖，请改用 pnpm install');process.exit(1)}\"",
-    "assert:build-env": "node scripts/assert-build-env.mjs"
+    "assert:build-env": "node scripts/assert-build-env.mjs",
+    "test:community-post-games": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/community-post-games.test.mjs",
+    "mention:audit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/community-mention-audit.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^4.1.3",

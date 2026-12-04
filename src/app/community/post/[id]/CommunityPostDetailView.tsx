@@ -7,7 +7,7 @@ import Image from 'next/image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Eye, ListTree, MessageSquare, RotateCcw, Send, Share2, ThumbsDown, ThumbsUp, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Eye, Gamepad2, ListTree, MessageSquare, RotateCcw, Send, Share2, ThumbsDown, ThumbsUp, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { buildRenderedMarkdownDocument, cn, type RenderedMarkdownDocument } from '@/lib/utils';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
@@ -17,6 +17,7 @@ import { COMMUNITY_DETAIL_BLOCKED_LINK_HOSTS } from '@/lib/community-link-policy
 import { getCommunityAuthorProfileHref } from '@/lib/community-profile';
 import { hasValidCommunityReturnIntent, requestCommunityReturnRestore } from '@/lib/community-return';
 import { reportCommunityLinkClick } from '@/lib/link-click-tracking';
+import type { PostMentionedGame } from '@/lib/community-post-games';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -52,6 +53,7 @@ interface CommunityPostDetailViewProps {
   initialComments?: CommunityCommentThread[];
   initialRenderedContent?: RenderedMarkdownDocument;
   relatedPosts?: CommunityPost[];
+  mentionedGames?: PostMentionedGame[];
 }
 
 const BOOKMARK_STORAGE_KEY = 'community:bookmarked-posts:v1';
@@ -120,6 +122,7 @@ export default function CommunityPostDetailView({
   initialComments = [],
   initialRenderedContent,
   relatedPosts = [],
+  mentionedGames = [],
 }: CommunityPostDetailViewProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -1145,6 +1148,16 @@ export default function CommunityPostDetailView({
     });
   };
   const relatedAppPrimaryTag = relatedApp?.regionTag || relatedApp?.tags?.[0] || (relatedApp?.pkg ? '国际服' : '');
+  const handleMentionedGameClick = (pkg: string) => {
+    const targetPkg = String(pkg || '').trim();
+    if (!targetPkg) return;
+    reportCommunityLinkClick({
+      entryAction: 'post_related_game_click',
+      from: 'post_mention_module',
+      to: `/app/${encodeURIComponent(targetPkg)}`,
+      pkg: targetPkg,
+    });
+  };
   const handleTocJump = (headingId: string) => {
     const element = document.getElementById(headingId);
     if (!element) return;
@@ -2008,6 +2021,66 @@ export default function CommunityPostDetailView({
                 onPointerDownCapture={handleMarkdownPointerIntent}
                 onClick={handleMarkdownContainerClick}
               />
+
+              {mentionedGames.length > 0 ? (
+                <section
+                  aria-labelledby="post-mentioned-games"
+                  className="rounded-xl border border-border/60 bg-muted/20 p-3"
+                >
+                  <h2
+                    id="post-mentioned-games"
+                    className="mb-2 flex items-center text-sm font-semibold text-foreground"
+                  >
+                    <Gamepad2 size={16} className="mr-1.5 text-primary" aria-hidden="true" />
+                    帖中提到的游戏
+                  </h2>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {mentionedGames.map((game) => {
+                      const href = `/app/${encodeURIComponent(game.pkg)}`;
+                      return (
+                        <Link
+                          key={game.pkg}
+                          href={href}
+                          prefetch={false}
+                          onClick={() => handleMentionedGameClick(game.pkg)}
+                          data-acbox-action="community_post_mentioned_game"
+                          data-acbox-label={game.pkg}
+                          className="group flex items-center gap-2.5 rounded-lg border border-border/50 bg-background/70 p-2 transition-colors hover:border-primary/40 hover:bg-muted/40"
+                        >
+                          <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md bg-muted">
+                            {game.icon ? (
+                              <Image
+                                src={game.icon}
+                                alt={game.name}
+                                fill
+                                sizes="40px"
+                                className="object-cover"
+                              />
+                            ) : (
+                              <Gamepad2
+                                size={18}
+                                className="absolute inset-0 m-auto text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="line-clamp-1 block text-sm font-medium text-foreground transition-colors group-hover:text-primary">
+                              {game.name}
+                            </span>
+                            {game.version ? (
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                版本 {game.version}
+                              </span>
+                            ) : null}
+                          </span>
+                          <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
               {relatedApp ? (
                 <div className="rounded-xl border border-border/60 bg-muted/25 p-3">

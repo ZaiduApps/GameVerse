@@ -27,7 +27,15 @@ const LOG_PREFIX = '[game-pkg-canonical]';
 
 export type GamePkgCatalogItem = {
   pkg?: unknown;
+  /** 目录展示名（Google Play 原名，部分条目已带中文名）。 */
+  name?: unknown;
   is_deleted?: unknown;
+};
+
+/** 目录条目：包名 + 展示名，供帖内匹配等只读场景复用同一份目录数据。 */
+export type GamePkgCatalogEntry = {
+  pkg: string;
+  name: string;
 };
 
 export type GamePkgDuplicateGroup = {
@@ -38,6 +46,8 @@ export type GamePkgDuplicateGroup = {
 export type GamePkgIndex = {
   /** lowercase pkg → 目录原写 pkg。 */
   byLower: Map<string, string>;
+  /** 目录条目（包名 + 展示名），供不需要再抓一次目录的只读功能复用。 */
+  entries: GamePkgCatalogEntry[];
   /** 仅「只差大小写」的重复包名，正常应为空；用于数据体检与单测。 */
   duplicateGroups: GamePkgDuplicateGroup[];
 };
@@ -59,9 +69,12 @@ function isDeletedItem(item: GamePkgCatalogItem): boolean {
  */
 export function buildGamePkgIndex(items: Iterable<GamePkgCatalogItem>): GamePkgIndex {
   const groups = new Map<string, string[]>();
+  const namesByPkg = new Map<string, string>();
   for (const item of items) {
     const pkg = String(item?.pkg ?? '').trim();
     if (!pkg || isDeletedItem(item)) continue;
+    const name = String(item?.name ?? '').trim();
+    if (name && !namesByPkg.has(pkg)) namesByPkg.set(pkg, name);
     const lower = pkg.toLowerCase();
     const packages = groups.get(lower);
     if (packages) {
@@ -72,14 +85,18 @@ export function buildGamePkgIndex(items: Iterable<GamePkgCatalogItem>): GamePkgI
   }
 
   const byLower = new Map<string, string>();
+  const entries: GamePkgCatalogEntry[] = [];
   const duplicateGroups: GamePkgDuplicateGroup[] = [];
   for (const [lower, packages] of groups) {
     packages.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     byLower.set(lower, packages[0]);
+    // 同名包名只在大小写上有差异时，优先用 canonical 条目自己的展示名。
+    const name = packages.map((pkg) => namesByPkg.get(pkg) || '').find(Boolean) || '';
+    entries.push({ pkg: packages[0], name });
     if (packages.length > 1) duplicateGroups.push({ lower, packages: [...packages] });
   }
 
-  return { byLower, duplicateGroups };
+  return { byLower, entries, duplicateGroups };
 }
 
 /** 命中返回目录原写包名；未命中或输入不是合法包名时返回 null。 */
@@ -267,13 +284,27 @@ function resolveDefaultApiBaseUrl(): string {
 
 let defaultCache: GamePkgIndexCache | null = null;
 
-/** middleware 入口：返回目录原写包名；索引不可用时返回 null（不跳转，行为与改动前一致）。 */
-export async function resolveGamePkgCase(input: unknown): Promise<string | null> {
+function getDefaultCache(): GamePkgIndexCache {
   if (!defaultCache) {
     defaultCache = createGamePkgIndexCache(() =>
       fetchGamePkgIndex({ apiBaseUrl: resolveDefaultApiBaseUrl() }),
     );
   }
-  const index = await defaultCache.get();
+  return defaultCache;
+}
+
+/**
+ * 进程内共享的目录索引（30 分钟 TTL、失败冷却）。
+ *
+ * 帖内匹配只需要目录的「包名 + 展示名」，复用 middleware 已经在抓的同一份
+ * `/seo/sitemap/games`，不新增上游数据源。索引不可用时返回 null，调用方隐藏模块。
+ */
+export async function getDefaultGamePkgIndex(): Promise<GamePkgIndex | null> {
+  return getDefaultCache().get();
+}
+
+/** middleware 入口：返回目录原写包名；索引不可用时返回 null（不跳转，行为与改动前一致）。 */
+export async function resolveGamePkgCase(input: unknown): Promise<string | null> {
+  const index = await getDefaultGamePkgIndex();
   return resolveCanonicalGamePkg(index, input);
 }

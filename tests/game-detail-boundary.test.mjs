@@ -149,7 +149,8 @@ test('社区内容通过服务端 Suspense 区块获取，客户端岛只负责�
   assert.match(viewSource, /<Suspense fallback=\{<GameCommunitySkeleton \/>\}>/);
   assert.match(communitySource, /Promise\.allSettled/);
   assert.match(communitySource, /getCommunityPostsByGame/);
-  assert.match(communitySource, /maxQueryCandidates: 2/);
+  // 候选数收敛在 3：app_id → 游戏名 → 正文包名，最后一个只在前面全都取不到时才发。
+  assert.match(communitySource, /maxQueryCandidates: 3/);
   assert.match(communitySource, /warnOnFailure: true/);
   assert.match(communitySource, /COMMUNITY_FEED_REVALIDATE_SECONDS = 300/);
   assert.match(communitySource, /process\.env\.NEXT_PHASE !== 'phase-production-build'/);
