@@ -29,6 +29,7 @@ import {
   type GameDetailFailureReason,
 } from '@/lib/game-detail-resilience';
 import { gamePageCacheTag } from '@/lib/game-page-cache';
+import { isCanonicalPackageName } from '@/lib/game-pkg-canonical';
 import type { ApiRecommendedGame, CommunityPost, GameDetailData, GamePageSnapshot, SiteConfig } from '@/types';
 
 const DETAIL_REVALIDATE_SECONDS = 900;
@@ -67,10 +68,6 @@ type StaticGameItem = {
     indexable?: boolean;
   };
 };
-
-function isCanonicalPackageName(input: string): boolean {
-  return /^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/.test(input);
-}
 
 function isValidGameIdentifier(input: string): boolean {
   return isCanonicalPackageName(input) || /^[a-fA-F0-9]{24}$/.test(input);
