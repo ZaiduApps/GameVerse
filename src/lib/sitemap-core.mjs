@@ -29,6 +29,16 @@ export const NEWS_SITEMAP_MAX_PAGES = 80;
  */
 export const AUDIT_PAGE_SIZE = 200;
 export const AUDIT_PAGE_CONCURRENCY = 2;
+
+/**
+ * sitemap 分页抓取的并发上限（#284）。
+ *
+ * 运行时重算 sitemap 时曾用 `Promise.all` 一次性并发拉完 11 页游戏，
+ * 同一分钟把 interface 的 `/seo/sitemap/games` 打满，连带 `/content/...`
+ * 12 秒超时（12-01 社区帖 500 的根因）。压到 2 后总条数与分片规则不变，
+ * 只是把请求压力摊平；社区 feed 的 news/post 两条线也共用这个上限。
+ */
+export const SITEMAP_FETCH_CONCURRENCY = 2;
 /** 运行时抓接口的缓存时长（秒）。 */
 export const SITEMAP_REVALIDATE_SECONDS = 1800;
 
@@ -385,7 +395,12 @@ export function createSitemapBuilder(options = {}) {
     const pageSize = Math.max(first.pageSize || first.list.length, 1);
     const totalPages = Math.min(maxPages, first.total && first.total > 0 ? Math.ceil(first.total / pageSize) : 1);
     if (totalPages === 1) return { items: first.list, complete: true };
-    const rest = await Promise.all(Array.from({ length: totalPages - 1 }, (_, index) => fetchPage(index + 2)));
+    // 其余页按固定并发拉取：并发拉满会把 interface 打慢，连带下游超时（#284）。
+    const rest = await mapWithConcurrency(
+      Array.from({ length: totalPages - 1 }, (_, index) => index + 2),
+      SITEMAP_FETCH_CONCURRENCY,
+      fetchPage,
+    );
     const complete = rest.every((page) => page && Array.isArray(page.list));
     return {
       items: [...first.list, ...rest.flatMap((page) => (page?.list && Array.isArray(page.list) ? page.list : []))],
@@ -427,11 +442,14 @@ export function createSitemapBuilder(options = {}) {
   async function fetchCommunityPostsFromFeed() {
     const result = [];
     const seen = new Set();
-    const pages = await Promise.all(
-      ['news', 'post'].map((postType) => fetchPagedJson(
+    // news/post 两条线各自分页，统一走并发器，避免 2×11 页同时打上游（#284）。
+    const pages = await mapWithConcurrency(
+      ['news', 'post'],
+      SITEMAP_FETCH_CONCURRENCY,
+      (postType) => fetchPagedJson(
         (page) => `/content/feed?page=${page}&pageSize=${SITEMAP_PAGE_SIZE}&post_type=${postType}&sort=latest&view=card`,
         NEWS_SITEMAP_MAX_PAGES,
-      )),
+      ),
     );
     for (const page of pages) collect(page.items, toCommunityPostEntry, seen, result);
     return { entries: result, complete: pages.every((page) => page.complete) };

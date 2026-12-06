@@ -125,7 +125,12 @@ export default async function CommunityPostPage({
   const [config, post, apiComments, latestFeed] = await Promise.all([
     getPublicSiteConfig(300),
     getPostById(postId),
-    getCommunityCommentThreads(postId, 30),
+    // 评论是非关键依赖：上游超时/5xx 时降级为空列表，正文照常返回 200（#284）。
+    // 打日志避免静默吞掉真实故障；帖子主体的失败语义不变，仍是 404 / 500。
+    getCommunityCommentThreads(postId, 30).catch((error: unknown) => {
+      console.warn('[community-post] comments degraded', error instanceof Error ? error.message : error);
+      return [] as CommunityCommentThread[];
+    }),
     getCommunityFeed('latest', { page: 1, pageSize: 8 }).catch(() => null),
   ]);
 
