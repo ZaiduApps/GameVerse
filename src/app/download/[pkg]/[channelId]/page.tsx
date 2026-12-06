@@ -3,7 +3,9 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { AlertTriangle, ArrowRight, Download, LifeBuoy } from 'lucide-react';
+import { AlertTriangle, ArrowRight, LifeBuoy } from 'lucide-react';
+
+import DownloadLandingContinue from '@/components/download-landing-continue';
 
 import GameTrustStrip from '@/components/game-detail/GameTrustStrip';
 import { trackedApiFetch } from '@/lib/api';
@@ -187,14 +189,11 @@ function LandingReady({ view }: { view: DownloadLandingView }) {
           </p>
         ) : null}
 
-        <a
+        <DownloadLandingContinue
           href={view.continueHref}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          data-acbox-action="download_landing_continue"
-        >
-          <Download className="h-4 w-4" aria-hidden />
-          继续下载
-        </a>
+          pkg={view.pkg}
+          channelId={view.channelId}
+        />
         <p className="mt-2 text-center text-xs text-muted-foreground">
           点击后会跳转到渠道资源地址；下载与安装由设备与渠道完成。
         </p>

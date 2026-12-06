@@ -45,7 +45,10 @@ export type DownloadClickSurface =
   | 'search_result'
   | 'detail_open'
   | 'detail_dialog'
-  | 'detail_ssr';
+  | 'detail_ssr'
+  // 直达下载落地页（#179）的「继续下载」：有 JS 的转化页，不属于 302 无 JS 路径。
+  // 单独一档，避免把落地页的开始事件混进 detail_ssr，污染「302 没有 download_start」的口径。
+  | 'download_landing';
 
 /**
  * 口径切换日：从这一天起 `props` 带 `dedupe_key`，统计按它归并；
@@ -202,5 +205,75 @@ export function reportDownloadClick(input: DownloadClickInput): string | null {
   } catch {
     // 序列化失败、隐私模式等一律静默。
     return null;
+  }
+}
+
+/**
+ * `download_start`（2026-12-06 下载漏斗方案 §2.1）：客户端确认「点了开始下载」。
+ *
+ * 与 `download_click` 的区别：click 是「点按钮、要地址」的意图，start 是拿到地址后
+ * 真正开始跳转的时点；302 无 JS 路径不会上报，覆盖率在服务端 meta 里写明。
+ *
+ * 传输上仍发 `client_action`（不新增 DTO 枚举、不改生成契约），服务端按
+ * `props.action === 'download_start'` 改名落库。`journey_id` 优先用同一次意图的
+ * dedupe_key，没有就用本次 event_id，保证每条 start 都能被追到一次点击/签发。
+ */
+export const DOWNLOAD_START_EVENT = 'download_start';
+export const DOWNLOAD_START_CLIENT_EVENT = 'client_action';
+export const DOWNLOAD_START_SCHEMA_VERSION = '2026-12-06';
+
+export interface DownloadStartInput {
+  appId?: string | null;
+  pkg?: string | null;
+  channelId?: string | null;
+  surface: DownloadClickSurface;
+  /** 从点击到开始跳转的毫秒数；不可测时省略，不写 0 假装测过。 */
+  startMs?: number | null;
+  /** 与点击/签发相同的意图键；有就带上，统计侧据此对齐三段事件。 */
+  dedupeKey?: string | null;
+  /** 页面 pathname；不传时浏览器环境自动取当前页面。 */
+  path?: string | null;
+}
+
+export function reportDownloadStart(input: DownloadStartInput): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const occurredAt = new Date();
+    const eventId = createEventId();
+    const pagePath =
+      normalizeDownloadPagePath(input.path) || currentDownloadPagePath();
+    const journeyId =
+      String(input.dedupeKey || '').trim().slice(0, 200) || eventId;
+    const startMs = Number(input.startMs);
+    const body = {
+      event_name: DOWNLOAD_START_CLIENT_EVENT,
+      event_id: eventId,
+      occurred_at: occurredAt.toISOString(),
+      app_id: String(input.appId || '').trim() || undefined,
+      pkg: String(input.pkg || '').trim() || undefined,
+      channel_id: String(input.channelId || '').trim() || undefined,
+      props: {
+        // 服务端按 action 改名；event_name 仍走 client_action，admin 筛选项不用改。
+        action: DOWNLOAD_START_EVENT,
+        stage: 'download_start',
+        surface: input.surface,
+        outcome: 'started',
+        journey_id: journeyId,
+        schema_version: DOWNLOAD_START_SCHEMA_VERSION,
+        ...(pagePath ? { path: pagePath } : {}),
+        ...(Number.isFinite(startMs)
+          ? { start_ms: Math.max(0, Math.floor(startMs)) }
+          : {}),
+        ...(input.dedupeKey
+          ? { dedupe_key: String(input.dedupeKey).trim().slice(0, 200) }
+          : {}),
+      },
+    };
+
+    // 与 click/fail 同一通道：keepalive、不缓存、失败静默，不阻塞跳转。
+    postTrackingEvent(body);
+  } catch {
+    // 埋点失败不能影响开始下载。
   }
 }

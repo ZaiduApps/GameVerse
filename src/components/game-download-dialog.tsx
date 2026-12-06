@@ -26,6 +26,7 @@ import { useToast } from '@/hooks/use-toast';
 import {
   reportDownloadClick,
   reportDownloadFailure,
+  reportDownloadStart,
 } from '@/lib/download-click-tracking';
 import {
   FeedbackSubmitError,
@@ -165,6 +166,7 @@ export default function GameDownloadDialog({
   }, [open, resources, reportEmptyChannels]);
 
   const handleDownloadClick = async (resource: ApiDownloadResource) => {
+    const clickStartedAt = Date.now();
     const channelId = resolveDownloadChannelId(resource);
     const channelName = String(resource.channel?.name || '').trim();
 
@@ -231,6 +233,15 @@ export default function GameDownloadDialog({
         source: 'detail',
       });
       if (result.ok) {
+        // 拿到地址、真正开始跳转时点上报 start；失败不打断跳转。
+        reportDownloadStart({
+          appId,
+          pkg,
+          channelId,
+          surface: 'detail_dialog',
+          dedupeKey: intentKey,
+          startMs: Date.now() - clickStartedAt,
+        });
         window.open(result.url, '_blank');
         return;
       }

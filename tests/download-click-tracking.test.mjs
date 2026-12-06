@@ -5,8 +5,11 @@ import {
   DOWNLOAD_CLICK_SCHEMA_VERSION,
   DOWNLOAD_FAILURE_EVENT,
   buildDownloadClickDedupeKey,
+  DOWNLOAD_START_EVENT,
+  DOWNLOAD_START_SCHEMA_VERSION,
   reportDownloadClick,
   reportDownloadFailure,
+  reportDownloadStart,
 } from '../src/lib/download-click-tracking.ts';
 import {
   DOWNLOAD_CLICK_SOURCES,
@@ -232,4 +235,85 @@ test('超时失败按 timeout 归类，事件名不变', () => {
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].event_name, DOWNLOAD_FAILURE_EVENT);
   assert.equal(bodies[0].props.reason_kind, 'timeout');
+});
+
+
+test('download_start 走 client_action + action，journey_id 默认用 event_id', () => {
+  const { bodies, restore } = withTrackingEnv('/app/com.demo.one');
+
+  try {
+    reportDownloadStart({
+      appId: 'app-1',
+      pkg: 'com.demo.one',
+      channelId: 'chan-1',
+      surface: 'detail_dialog',
+      startMs: 42,
+    });
+  } finally {
+    restore();
+  }
+
+  assert.equal(bodies.length, 1);
+  const [body] = bodies;
+  assert.equal(body.event_name, 'client_action');
+  assert.equal(body.app_id, 'app-1');
+  assert.equal(body.channel_id, 'chan-1');
+  assert.equal(body.props.action, DOWNLOAD_START_EVENT);
+  assert.equal(body.props.action, 'download_start');
+  assert.equal(body.props.stage, 'download_start');
+  assert.equal(body.props.surface, 'detail_dialog');
+  assert.equal(body.props.outcome, 'started');
+  assert.equal(body.props.start_ms, 42);
+  assert.equal(body.props.path, '/app/com.demo.one');
+  assert.equal(body.props.schema_version, DOWNLOAD_START_SCHEMA_VERSION);
+  assert.equal(body.props.journey_id, body.event_id);
+  assert.equal(body.props.dedupe_key, undefined);
+});
+
+test('download_start 带 dedupe_key 时 journey_id 与它对齐，start_ms 脏值省略', () => {
+  const { bodies, restore } = withTrackingEnv('/download/com.demo.one/chan-1');
+
+  try {
+    reportDownloadStart({
+      pkg: 'com.demo.one',
+      channelId: 'chan-1',
+      surface: 'download_landing',
+      dedupeKey: 'web-abc|2026-12-06|com.demo.one|download_landing',
+      startMs: Number.NaN,
+    });
+  } finally {
+    restore();
+  }
+
+  assert.equal(bodies.length, 1);
+  const [body] = bodies;
+  assert.equal(body.props.surface, 'download_landing');
+  assert.equal(
+    body.props.journey_id,
+    'web-abc|2026-12-06|com.demo.one|download_landing',
+  );
+  assert.equal(
+    body.props.dedupe_key,
+    'web-abc|2026-12-06|com.demo.one|download_landing',
+  );
+  assert.equal(body.props.start_ms, undefined);
+  assert.equal(body.props.path, '/download/com.demo.one/chan-1');
+});
+
+test('download_start 不落完整 URL / query', () => {
+  const { bodies, restore } = withTrackingEnv('/app/com.demo.one?t=token#x');
+
+  try {
+    reportDownloadStart({
+      pkg: 'com.demo.one',
+      surface: 'detail_dialog',
+    });
+  } finally {
+    restore();
+  }
+
+  assert.equal(bodies.length, 1);
+  const serialized = JSON.stringify(bodies[0]);
+  assert.equal(serialized.includes('token'), false);
+  assert.equal(serialized.includes('?'), false);
 });
