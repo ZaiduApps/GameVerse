@@ -27,12 +27,19 @@ import {
   hashPkgToShard,
   inspectStaticSitemap,
   parseSitemapShardParam,
+  resolveGameLastmod,
+  resolvePostLastmod,
   serializeSitemapIndexXml,
   serializeSitemapXml,
   sitemapShardFileName,
   sitemapShardPath,
   validateStaticSitemap,
 } from '../src/lib/sitemap-core.mjs';
+import {
+  computeSitemapStats,
+  formatStatsReport,
+  parseSitemapXml,
+} from '../scripts/sitemap-lastmod-stats.mjs';
 
 const ENTRIES = [
   { url: 'https://apks.cc/', changeFrequency: 'hourly', priority: 1 },
@@ -716,4 +723,129 @@ test('buildShards 自检：每片序列化后注释 urlCount 等于 <loc> 条数
   }
   assert.equal(SITEMAP_PRIORITY_FILE_NAME, 'sitemap-priority.xml');
   assert.equal(SITEMAP_SHARD_SIZE, 2000);
+});
+
+// ---- lastmod 口径（resolveGameLastmod / resolvePostLastmod）与分布统计 ----
+
+test('resolveGameLastmod: updated_at > latest_at > created_at，全缺返回 undefined 不伪造', () => {
+  const toIso = (value) => (value ? value.toISOString() : value);
+
+  // 优先级：前面有值就不看后面
+  assert.equal(toIso(resolveGameLastmod({
+    updated_at: '2026-10-01T00:00:00.000Z',
+    latest_at: '2026-09-01T00:00:00.000Z',
+    created_at: '2026-08-01T00:00:00.000Z',
+  })), '2026-10-01T00:00:00.000Z');
+  assert.equal(toIso(resolveGameLastmod({
+    latest_at: '2026-09-01T00:00:00.000Z',
+    created_at: '2026-08-01T00:00:00.000Z',
+  })), '2026-09-01T00:00:00.000Z');
+  assert.equal(toIso(resolveGameLastmod({ created_at: '2026-08-01T00:00:00.000Z' })), '2026-08-01T00:00:00.000Z');
+  // 不可解析的值不阻断后续优先级的回落
+  assert.equal(toIso(resolveGameLastmod({
+    updated_at: 'not-a-date',
+    latest_at: '2026-09-01T00:00:00.000Z',
+  })), '2026-09-01T00:00:00.000Z');
+
+  // 全缺：undefined——序列化侧据此整条 <lastmod> 不出，不拿当前时间伪造
+  for (const item of [{}, { updated_at: null, latest_at: '', created_at: 'oops' }, undefined]) {
+    assert.equal(resolveGameLastmod(item), undefined, `应返回 undefined：${JSON.stringify(item)}`);
+  }
+});
+
+test('toGameEntry: 三个时间字段全缺的已发布游戏不出 <lastmod>（宁可不出，不伪造）', async () => {
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const payload = (list) => new Response(
+      JSON.stringify({ code: 0, data: { page: 1, pageSize: 500, total: list.length, list } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+    if (parsed.pathname.endsWith('/seo/sitemap/games')) return payload([{ pkg: 'com.no.date', status: 1 }]);
+    if (parsed.pathname.endsWith('/seo/audit/games')) {
+      return payload([{ pkg: 'com.no.date', quality: { indexable: true } }]);
+    }
+    return payload([]);
+  };
+
+  const builder = createSitemapBuilder({ apiBaseUrl: 'https://api.test', siteUrl: 'https://apks.cc', fetchImpl });
+  const { sections } = await builder.buildEntries();
+  const xml = serializeSitemapXml(sections.main, { buildTime: '2026-12-06T00:00:00.000Z' });
+
+  assert.match(
+    xml,
+    /<loc>https:\/\/apks\.cc\/app\/com\.no\.date<\/loc>\n<changefreq>daily<\/changefreq>/,
+    '缺时间字段的详情页应紧接 changefreq，不出现 lastmod',
+  );
+  assert.equal(xml.includes('<lastmod>'), false, '本次没有任何可用的 lastmod，不能伪造');
+});
+
+test('resolvePostLastmod: updated_at > last_commented_at > publish_at；updated_at 缺失时回落评论时间', () => {
+  const toIso = (value) => (value ? value.toISOString() : value);
+
+  assert.equal(toIso(resolvePostLastmod({
+    updated_at: '2026-10-10T00:00:00.000Z',
+    last_commented_at: '2026-10-05T00:00:00.000Z',
+    publish_at: '2026-10-01T00:00:00.000Z',
+  })), '2026-10-10T00:00:00.000Z');
+
+  // /content/feed 列表接口实测不返回 updated_at（689 条 0 条带该字段），线上走这一条：
+  // 有评论取评论时间，无评论回落到发布时间。
+  assert.equal(toIso(resolvePostLastmod({
+    last_commented_at: '2026-10-05T00:00:00.000Z',
+    publish_at: '2026-10-01T00:00:00.000Z',
+  })), '2026-10-05T00:00:00.000Z');
+  assert.equal(toIso(resolvePostLastmod({ publish_at: '2026-10-01T00:00:00.000Z' })), '2026-10-01T00:00:00.000Z');
+
+  // 全缺：undefined（该帖不会带 lastmod）
+  assert.equal(resolvePostLastmod({}), undefined);
+});
+
+test('computeSitemapStats: 夹具 XML 的未来日期/最近 30 天/缺 lastmod/按月分布计数固定', () => {
+  const now = Date.parse('2026-12-06T00:00:00.000Z');
+  const xml = serializeSitemapXml([
+    { url: 'https://apks.cc/app/new.future', lastModified: new Date('2026-12-07T00:00:00.000Z') }, // 未来 1 条
+    { url: 'https://apks.cc/app/recent.a', lastModified: new Date('2026-12-01T00:00:00.000Z') }, // 最近 30 天
+    { url: 'https://apks.cc/app/recent.b', lastModified: new Date('2026-11-10T00:00:00.000Z') }, // 最近 30 天
+    { url: 'https://apks.cc/app/old.a', lastModified: new Date('2026-10-20T00:00:00.000Z') }, // 46 天前
+    { url: 'https://apks.cc/app/old.b', lastModified: new Date('2026-09-30T00:00:00.000Z') }, // 67 天前
+    { url: 'https://apks.cc/app/no.lastmod' }, // 缺 lastmod 1 条
+  ], { buildTime: '2026-12-06T00:00:00.000Z' });
+
+  const stats = computeSitemapStats(xml, { now });
+  assert.deepEqual(
+    { total: stats.total, future: stats.future, recent: stats.recent, missing: stats.missing, invalid: stats.invalid },
+    { total: 6, future: 1, recent: 2, missing: 1, invalid: 0 },
+  );
+  // 按月分布包含全部可解析日期（含未来），升序
+  assert.deepEqual(stats.monthly, [
+    { month: '2026-09', count: 1 },
+    { month: '2026-10', count: 1 },
+    { month: '2026-11', count: 1 },
+    { month: '2026-12', count: 2 },
+  ]);
+
+  // 固定表格输出包含四类计数（派发单 before/after 对比用）
+  const report = formatStatsReport([{ label: 'fixture.xml', stats }], { now, recentDays: 30 });
+  assert.match(report, /fixture\.xml\s+6\s+1\s+2\s+1/);
+  assert.match(report, /TOTAL\s+6\s+1\s+2\s+1/);
+  assert.match(report, /2026-12\s+2/);
+
+  // 不可解析的 lastmod 计入 missing，并单独记 invalid
+  const invalid = computeSitemapStats(
+    '<urlset><url><loc>https://apks.cc/x</loc><lastmod>oops</lastmod></url></urlset>',
+    { now },
+  );
+  assert.equal(invalid.total, 1);
+  assert.equal(invalid.missing, 1);
+  assert.equal(invalid.invalid, 1);
+
+  // sitemapindex 输入会提取子地址（CLI 据此展开）
+  const index = parseSitemapXml(
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+      + '<sitemap><loc>https://apks.cc/sitemap-priority.xml</loc></sitemap>'
+      + '<sitemap><loc>https://apks.cc/sitemap-tail/1</loc></sitemap>'
+      + '</sitemapindex>',
+  );
+  assert.equal(index.kind, 'index');
+  assert.deepEqual(index.childLocs, ['https://apks.cc/sitemap-priority.xml', 'https://apks.cc/sitemap-tail/1']);
 });
