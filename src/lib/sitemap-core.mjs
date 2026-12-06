@@ -226,6 +226,30 @@ function normalizeListData(payload) {
 }
 
 /**
+ * 游戏详情页 lastmod 口径：updated_at > latest_at > created_at，只取真实存在的字段。
+ *
+ * 三个字段全缺时返回 undefined，序列化时整条 `<lastmod>` 不出——宁可让爬虫按缺省处理，
+ * 也不拿构建时间/当前时间伪造「刚更新」的假信号。口径集中在这个纯函数里由单测钉住，
+ * 接口字段一旦漂移会立刻暴露，而不是静默退化成「全站无 lastmod」。
+ */
+export function resolveGameLastmod(item) {
+  return parseDate(item?.updated_at) || parseDate(item?.latest_at) || parseDate(item?.created_at);
+}
+
+/**
+ * 社区帖 lastmod 口径：updated_at > last_commented_at > publish_at，只取真实存在的字段。
+ *
+ * 注意：`/content/feed` 列表接口**不返回 updated_at**（实测 689 条 0 条带该字段，
+ * pageSize 上限 50），线上实际生效的优先级因此是 last_commented_at > publish_at；
+ * 无评论的帖子回落到 publish_at。评论只改帖子尾部，不代表页面主体更新，这条链本身
+ * 仍是弱信号——但为了拿到真正的 updated_at 去逐帖请求详情是 N+1，不在 sitemap
+ * 构建里做。优先级保持现状，只把口径收敛成一个可断言的纯函数。
+ */
+export function resolvePostLastmod(item) {
+  return parseDate(item?.updated_at) || parseDate(item?.last_commented_at) || parseDate(item?.publish_at);
+}
+
+/**
  * sitemap 只收已发布（status=1）的游戏：预约（0）与下线（2）的详情页是 200 软 404，
  * 收进来等于把 79 条空页喂给爬虫。status 口径沿用 app.entity 的既有定义，不另造字段。
  */
@@ -240,7 +264,7 @@ function toGameEntry(item, absolute) {
   if (isDeleted) return null;
   if (isUnpublishedGame(item)) return null;
 
-  const lastmod = parseDate(item.updated_at) || parseDate(item.latest_at) || parseDate(item.created_at);
+  const lastmod = resolveGameLastmod(item);
   return {
     url: absolute(`/app/${encodeURIComponent(pkg)}`),
     lastModified: lastmod,
@@ -259,7 +283,7 @@ function toCommunityPostEntry(item, absolute) {
   const postType = String(item?.post_type || '').trim();
   if (postType && !['news', 'post'].includes(postType)) return null;
 
-  const lastmod = parseDate(item.updated_at) || parseDate(item.last_commented_at) || parseDate(item.publish_at);
+  const lastmod = resolvePostLastmod(item);
   return {
     url: absolute(`/community/post/${encodeURIComponent(id)}`),
     lastModified: lastmod,
