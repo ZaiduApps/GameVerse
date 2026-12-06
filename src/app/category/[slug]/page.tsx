@@ -6,6 +6,7 @@ import { cache } from 'react';
 import { Star } from 'lucide-react';
 
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
+import CardDownloadCta from '@/components/card-download-cta';
 import { trackedApiFetch } from '@/lib/api';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
 import {
@@ -232,10 +233,14 @@ function CategoryGameCard({ game }: { game: CategoryGame }) {
   });
 
   return (
-    <Link
-      href={getGameHref(game)}
-      className="flex min-h-[104px] gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm transition-colors [@media(hover:hover)]:hover:border-primary/40"
-    >
+    <div className="relative flex min-h-[104px] gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm transition-colors [@media(hover:hover)]:hover:border-primary/40">
+      <Link
+        href={getGameHref(game)}
+        className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        aria-label={`查看${name}详情`}
+      >
+        <span className="sr-only">查看{name}详情</span>
+      </Link>
       <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted">
         {icon ? (
           <Image src={icon} alt={`${name} 图标`} width={64} height={64} className="h-full w-full object-cover" />
@@ -261,7 +266,10 @@ function CategoryGameCard({ game }: { game: CategoryGame }) {
           ) : null}
         </span>
       </span>
-    </Link>
+      <span className="relative z-20 flex shrink-0 items-center">
+        <CardDownloadCta pkg={game.pkg} />
+      </span>
+    </div>
   );
 }
 

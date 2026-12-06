@@ -66,6 +66,7 @@ async function loadPageMetadata({ apiImpl }) {
     'next/link': stubModule('next/link'),
     'lucide-react': stubModule('lucide-react'),
     '@/components/layout/Breadcrumbs': stubModule('Breadcrumbs'),
+    '@/components/card-download-cta': stubModule('CardDownloadCta'),
     '@/lib/api': { trackedApiFetch: apiImpl, __esModule: true },
     '@/lib/breadcrumbs': { BREADCRUMB_ROOT, __esModule: true },
     '@/lib/seo': { absoluteUrl, buildSeoDescription, __esModule: true },

@@ -6,6 +6,7 @@ import { cache } from 'react';
 import { FileText, Gamepad2, Hash, MessageSquare, Search as SearchIcon } from 'lucide-react';
 
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
+import CardDownloadCta from '@/components/card-download-cta';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BREADCRUMB_ROOT } from '@/lib/breadcrumbs';
@@ -226,11 +227,11 @@ export default async function SearchPage({
                           })
                         : null;
                     return (
-                      <li key={`${item.type}-${item.id}`}>
+                      <li key={`${item.type}-${item.id}`} className="flex items-center gap-2">
                         <Link
                           href={getResultHref(item)}
                           prefetch={false}
-                          className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-muted"
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 transition-colors hover:bg-muted"
                         >
                           <Image
                             src={item.imageUrl || FALLBACK_ICON}
@@ -256,6 +257,9 @@ export default async function SearchPage({
                             ) : null}
                           </div>
                         </Link>
+                        {item.type === 'game' ? (
+                          <CardDownloadCta pkg={item.pkg} className="mr-2 shrink-0" />
+                        ) : null}
                       </li>
                     );
                   })}

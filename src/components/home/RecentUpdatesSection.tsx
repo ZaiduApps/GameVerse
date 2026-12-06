@@ -3,8 +3,9 @@
 import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Download, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
 
+import CardDownloadCta from '@/components/card-download-cta';
 import { resolveGameName } from '@/lib/game-display-name';
 import { resolveDisplayVersion } from '@/lib/game-version';
 import type { ApiGame } from '@/types';
@@ -153,10 +154,7 @@ export default function RecentUpdatesSection({
               )}
             </div>
           </div>
-          <span className="hidden items-center gap-1 rounded-full bg-[#005e9f] px-2.5 py-1 text-[10px] font-bold text-white sm:inline-flex">
-            <Download className="h-3 w-3" />
-            查看
-          </span>
+          <CardDownloadCta pkg={game.pkg} className="relative z-40 hidden px-2.5 py-1 sm:inline-flex" />
           <Link
             href={getGameHref(game)}
             {...(!initialPrefetchHrefs.has(getGameHref(game)) ? { prefetch: false } : {})}

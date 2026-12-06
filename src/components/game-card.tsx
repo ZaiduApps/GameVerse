@@ -6,6 +6,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Badge } from '@/components/ui/badge';
 import { Star, Download } from 'lucide-react';
 import { Button } from './ui/button';
+import CardDownloadCta from '@/components/card-download-cta';
 import { buildGameCardMeta, hasGameCardMeta } from '@/lib/game-card-meta';
 
 interface GameCardProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -79,12 +80,16 @@ export default function GameCard({ game, className, ...props }: GameCardProps) {
         </CardContent>
       </Link>
       <CardFooter className="p-3 pt-0 mt-auto">
-        <Button asChild size="sm" className="w-full btn-interactive text-[10px] sm:px-3 sm:text-xs">
-          <Link href={`/app/${game.pkg || game.id}`}>
-            <Download size={16} className="mr-1 sm:mr-2" />
-            获取游戏
-          </Link>
-        </Button>
+        {game.pkg ? (
+          <CardDownloadCta pkg={game.pkg} label="立即下载" className="w-full py-1.5 text-xs" />
+        ) : (
+          <Button asChild size="sm" className="w-full btn-interactive text-[10px] sm:px-3 sm:text-xs">
+            <Link href={`/app/${game.id}`}>
+              <Download size={16} className="mr-1 sm:mr-2" />
+              查看详情
+            </Link>
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );

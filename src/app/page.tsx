@@ -18,6 +18,7 @@ import {
 
 import GameAnnouncements from '@/components/game-announcements';
 import HeroScrollSection from '@/components/home/HeroScrollSection';
+import CardDownloadCta from '@/components/card-download-cta';
 import HomeDynamicPosts from '@/components/home/HomeDynamicPosts';
 import HomeHeroCarousel from '@/components/home/HomeHeroCarousel';
 import HomeNewsListReplica from '@/components/home/HomeNewsListReplica';
@@ -681,9 +682,7 @@ export default async function HomePage() {
                         </div>
                         <p className="mt-1 line-clamp-1 text-[11px] text-[#595c5d] dark:text-[#9ca6b8]">{game.summary || game.tags?.[0] || '精品推荐'}</p>
                         <GameCardMetaLine meta={getGameCardMeta(game)} />
-                        <span className="mt-1.5 inline-flex w-full items-center justify-center rounded-full bg-[#b3d4ff] py-1 text-[11px] font-semibold text-[#004a7e] transition-colors group-hover:bg-[#005e9f] group-hover:text-white">
-                          下载
-                        </span>
+                        <CardDownloadCta pkg={game.pkg} tone="soft" className="relative z-40 mt-1.5 w-full py-1" />
                         <Link
                           href={getGameHref(game)}
                           prefetch={false}
@@ -895,6 +894,7 @@ export default async function HomePage() {
                       <p className="line-clamp-1 text-sm font-semibold">{resolveGameName(game)}</p>
                       <p className="mt-1 line-clamp-1 text-xs text-[#595c5d] dark:text-[#9ca6b8]">{game.tags?.[0] || game.summary || '热门推荐'}</p>
                       <GameCardMetaLine meta={getGameCardMeta(game)} className="mt-1" />
+                      <CardDownloadCta pkg={game.pkg} tone="soft" className="relative z-40 mt-1.5 w-full" />
                       <Link
                         href={getGameHref(game)}
                         prefetch={false}

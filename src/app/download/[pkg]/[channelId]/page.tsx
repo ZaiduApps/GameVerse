@@ -229,10 +229,13 @@ function LandingReady({ view }: { view: DownloadLandingView }) {
 
 export default async function DownloadLandingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ pkg: string; channelId: string }>;
+  searchParams: Promise<{ surface?: string }>;
 }) {
   const { pkg, channelId } = await params;
+  const { surface } = await searchParams;
 
   // 与 302 入口同一套格式校验；非法路径直接 404，不查上游。
   if (!resolveDownloadRedirectId(pkg) || !isDownloadChannelId(channelId)) {
@@ -263,6 +266,7 @@ export default async function DownloadLandingPage({
     resources: data.resources,
     channelId,
     fallbackId: pkg,
+    surface,
   });
   if (!view) {
     return (

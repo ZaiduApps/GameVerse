@@ -11,6 +11,7 @@
  */
 
 import { normalizeResourceSignature } from '@/lib/game-resource-signature';
+import { readCardDownloadSurface } from '@/lib/card-download-entry';
 import { buildGameTrustItems, type GameTrustItem } from '@/lib/game-trust-strip';
 import { isDownloadChannelId, resolveDownloadRedirectId } from '@/lib/game-download-redirect';
 import { resolveGameName } from '@/lib/game-display-name';
@@ -251,6 +252,8 @@ export interface DownloadLandingViewInput {
   channelId: unknown;
   /** URL 里的原始标识（包名或 24 位 id），app.pkg 缺失时用它兜底。 */
   fallbackId?: string | null;
+  /** 列表卡直下（#315）的 `surface=list`；其它来源为空。 */
+  surface?: unknown;
 }
 
 /**
@@ -291,6 +294,9 @@ export function buildDownloadLandingView(
 
   const signature = normalizeResourceSignature(resource.signature);
   const canonicalPath = `/app/${encodeURIComponent(pkg)}`;
+  // 列表卡进来的来源位要跟着「继续下载」回到 302 入口，否则落地页会把 list 归因冲掉。
+  const cardSurface = readCardDownloadSurface(input.surface);
+  const continueQuery = cardSurface ? `confirm=1&surface=${cardSurface}` : 'confirm=1';
 
   return {
     gameName: resolveGameName(app) || pkg,
@@ -307,7 +313,7 @@ export function buildDownloadLandingView(
     trustItems,
     canonicalPath,
     detailHref: canonicalPath,
-    continueHref: `${canonicalPath}/download/${encodeURIComponent(channelId)}?confirm=1`,
+    continueHref: `${canonicalPath}/download/${encodeURIComponent(channelId)}?${continueQuery}`,
     troubleshooting: buildInstallTroubleshootingLinks(),
   };
 }

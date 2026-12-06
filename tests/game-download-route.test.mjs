@@ -512,13 +512,14 @@ test('route handler 与详情页接线符合派发单约束（源码级）', asy
   assert.match(routeSource, /export const dynamic = 'force-dynamic'/);
   assert.match(routeSource, /'cache-control': 'no-store'/);
   assert.match(routeSource, /status: 302/);
-  assert.match(routeSource, /'x-ac-surface': 'detail_ssr'/);
+  assert.match(routeSource, /'x-ac-surface': cardSurface \? 'list_card' : 'detail_ssr'/);
   assert.match(routeSource, /'x-ac-visitor-ua'/);
   // 页面路径维度（#140）：SSR 下载入口也要把详情页 pathname 带给 interface。
   assert.match(routeSource, /'x-ac-path'/);
   assert.match(routeSource, /normalizeDownloadPagePath/);
-  // 来源维度（#145）：302 入口由详情页直链渲染，签发事件带 detail。
-  assert.match(routeSource, /'x-ac-click-source': 'detail'/);
+  // 来源维度（#145）：302 入口由详情页直链渲染，签发事件带 detail；
+  // 列表卡 CTA 带 surface=list 时改记 list（#315），缺省路径保持不变。
+  assert.match(routeSource, /'x-ac-click-source': cardSurface \? 'list' : 'detail'/);
   // 3 秒内失败可见（#140）：预算与重试在独立请求层，route 只做编排。
   assert.match(routeSource, /requestDownloadIssuedUrl\(/);
   assert.match(routeSource, /apiUrl\('\/game\/getAppDownload'\)/);

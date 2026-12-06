@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { apiUrl } from '@/lib/api';
+import { readCardDownloadSurface } from '@/lib/card-download-entry';
 import { normalizeDownloadPagePath } from '@/lib/download-path';
 import {
   describeDownloadErrorPage,
@@ -56,6 +57,9 @@ export async function GET(
   const requestId =
     String(request.headers.get('x-request-id') || '').trim() ||
     `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  // 列表卡直下（#315）：来源位随 query 进来，只认 `surface=list`；
+  // 其它入口不带该参数，行为与改动前一致。
+  const cardSurface = readCardDownloadSurface(new URL(request.url).searchParams.get('surface'));
 
   // 落地页分流（#179）：`off` 时下面整段不生效，行为与改动前逐字节一致。
   const landingMode = resolveDownloadLandingMode(process.env.DOWNLOAD_LANDING_MODE);
@@ -63,9 +67,14 @@ export async function GET(
 
   if (landingMode !== 'off' && landingTarget && shouldShowLanding(request, landingMode)) {
     // 307 保持方法语义；这里没有调 interface，所以不产生签发/计数事件。
+    // 列表卡的来源位要穿过落地页，落页后的「继续下载」才能继续按 list 归因。
     return new NextResponse(null, {
       status: 307,
-      headers: { ...NO_STORE, ...NO_INDEX, location: landingTarget.path },
+      headers: {
+        ...NO_STORE,
+        ...NO_INDEX,
+        location: cardSurface ? `${landingTarget.path}?surface=${cardSurface}` : landingTarget.path,
+      },
     });
   }
 
@@ -87,7 +96,7 @@ export async function GET(
       const outcome = await requestDownloadIssuedUrl({
         endpoint: apiUrl('/game/getAppDownload'),
         body,
-        headers: buildIssuedHeaders(request, requestId, downloadPagePath),
+        headers: buildIssuedHeaders(request, requestId, downloadPagePath, cardSurface),
       });
       issuedState.current = outcome;
       return outcome.result;
@@ -161,12 +170,15 @@ function buildIssuedHeaders(
   request: NextRequest,
   requestId: string,
   pagePath: string,
+  cardSurface = '',
 ): Record<string, string> {
   return {
     // 来源位：区分「服务端直出」与弹窗/原生 App，统计上必须能拆开。
-    'x-ac-surface': 'detail_ssr',
-    // 点击来源（待决策 #145）：这个 302 入口由详情页直链渲染，归 detail。
-    'x-ac-click-source': 'detail',
+    // 列表卡直下（#315）走 list_card；该值与 interface 的 DOWNLOAD_SURFACES 同一枚举。
+    'x-ac-surface': cardSurface ? 'list_card' : 'detail_ssr',
+    // 点击来源（待决策 #145）：这个 302 入口由详情页直链渲染，归 detail；
+    // 列表卡 CTA 进入时归 list，与界面侧 download-click-source 口径一致。
+    'x-ac-click-source': cardSurface ? 'list' : 'detail',
     // 页面路径：失败/签发事件按页面归因（待决策 #140）。
     ...(pagePath ? { 'x-ac-path': pagePath } : {}),
     // 真实访客 UA 转发给 interface：本请求的 UA 是 Next 的 fetch，不能用来判机器人。

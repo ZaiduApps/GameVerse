@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 
+import CardDownloadCta from '@/components/card-download-cta';
 import { trackedApiFetch } from '@/lib/api';
 import { buildGameCardMeta } from '@/lib/game-card-meta';
 import { resolveGameName } from '@/lib/game-display-name';
@@ -370,13 +371,11 @@ const LibraryGameCard = memo(function LibraryGameCard({ game }: { game: LibraryG
               ) : null}
             </div>
           </div>
-          <Link
-            href={href}
-            prefetch={false}
-            className="whitespace-nowrap rounded-full bg-[#005e9f] px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
-          >
-            安装
-          </Link>
+          <CardDownloadCta
+            pkg={game.pkg}
+            label="安装"
+            className="whitespace-nowrap px-4 py-1.5 text-xs shadow-sm"
+          />
         </div>
       </div>
     </article>
