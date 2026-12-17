@@ -121,7 +121,12 @@ test('中文正文使用系统字体栈且不加载站点级中文 WebFont', () 
 test('重型弹窗和截图灯箱只在交互后挂载', () => {
   assert.match(actionsSource, /dynamic\(\(\) => import\('@\/components\/auth\/auth-modal'\)/);
   assert.match(actionsSource, /dynamic\(\(\) => import\('@\/components\/game-download-dialog'\)/);
-  assert.match(actionsSource, /downloadOpen \? <GameDownloadDialog/);
+  // 下载弹窗常驻挂载（open=false 时 Radix 不渲染内容），hydration 后即预取 chunk，
+  // 点击主按钮不再等待 dynamic 加载；禁止退回条件挂载。
+  assert.match(actionsSource, /<GameDownloadDialog\s+open=\{downloadOpen\}/);
+  assert.doesNotMatch(actionsSource, /downloadOpen \? <GameDownloadDialog/);
+  assert.match(downloadDialogSource, /const opened = window\.open\(result\.url, '_blank'\)/);
+  assert.match(downloadDialogSource, /window\.location\.assign\(result\.url\)/);
   assert.match(actionsSource, /authModalOpen \? <AuthModal/);
   assert.match(gallerySource, /dynamic\(\(\) => import\('\.\/GameScreenshotLightbox\.client'\)/);
   assert.match(gallerySource, /previewIndex !== null \? \(/);

@@ -242,7 +242,13 @@ export default function GameDownloadDialog({
           dedupeKey: intentKey,
           startMs: Date.now() - clickStartedAt,
         });
-        window.open(result.url, '_blank');
+        const opened = window.open(result.url, '_blank');
+        if (opened) {
+          opened.opener = null;
+        } else {
+          // 被浏览器/WebView 拦截弹窗时改为当前页跳转，避免点击无反应。
+          window.location.assign(result.url);
+        }
         return;
       }
       fail(result.message, result.reasonCode, result.reasonKind);

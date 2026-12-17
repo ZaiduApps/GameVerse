@@ -4,7 +4,8 @@
 // 三块 UI 必须共享同一份收藏 / 更新提醒 / 下载弹窗状态，因此放在同一个客户端组件里：
 // 1) PC：外层用 hidden lg:flex 控制的主下载按钮 + 次级操作（更新提醒 / 催更新 / 分享 / 收藏）；
 // 2) 移动端：顶部浮动玻璃导航（滚动 120px 后变白）+ 底部悬浮操作栏（想玩 / 论坛 / 催更 / 更新提醒 + 主下载）；
-// 3) 重型弹窗只在交互后挂载，避免首屏加载与详情无关的代码。
+// 3) 认证与页游引导弹窗只在交互后挂载；下载弹窗常驻以在 hydration 后立即预取 chunk，
+//    点击主按钮时弹窗与渠道按钮即时可用（open=false 时不渲染内容）。
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -421,7 +422,7 @@ export default function GameDetailActions({
         </div>
       </div>
 
-      {downloadOpen ? <GameDownloadDialog
+      <GameDownloadDialog
         open={downloadOpen}
         onOpenChange={setDownloadOpen}
         hideTrigger
@@ -434,7 +435,7 @@ export default function GameDetailActions({
         downloadNotices={downloadNotices}
         sourceInfo={resolveGameSourceInfo(game)}
         triggerLabel="立即下载"
-      /> : null}
+      />
       {appGuideOpen ? (
         <AppDownloadGuideDialog
           open={appGuideOpen}
