@@ -30,6 +30,7 @@ import {
   resolveGameLastmod,
   resolvePostLastmod,
   serializeSitemapIndexXml,
+  toDownloadLandingEntry,
   serializeSitemapXml,
   sitemapShardFileName,
   sitemapShardPath,
@@ -156,6 +157,15 @@ test('createSitemapBuilder: 构建期与运行时产出同形条目（分页 + �
         ? payload([{ pkg: 'com.a', status: 1, updated_at: '2026-10-01T00:00:00.000Z' }, { pkg: 'com.gone', status: 9 }], 2)
         : payload([], 2);
     }
+    if (parsed.pathname.endsWith('/seo/sitemap/downloads')) {
+      return payload([
+        { pkg: 'com.a', channel_id: '68f5d0ba8902ae6d797b83c9', updated_at: '2026-10-03T00:00:00.000Z' },
+        // 非 indexable（审计里没有 com.hidden）应被过滤
+        { pkg: 'com.hidden', channel_id: '68f5d0ba8902ae6d797b83c8', updated_at: '2026-10-03T00:00:00.000Z' },
+        // 缺 channel_id 的脏行不生成 URL
+        { pkg: 'com.a', channel_id: '', updated_at: '2026-10-03T00:00:00.000Z' },
+      ], 3);
+    }
     if (parsed.pathname.endsWith('/seo/audit/games')) {
       return payload([{ pkg: 'com.a', quality: { indexable: true } }], 1);
     }
@@ -186,6 +196,8 @@ test('createSitemapBuilder: 构建期与运行时产出同形条目（分页 + �
     // 本用例的 fetch 对 /seo/category-pages 一律 404，分类页整节跳过，故为 0。
     categoryPages: 0,
     games: 1,
+    // 只剩 com.a 的那一条；com.hidden 非 indexable、缺 channel_id 的脏行都不生成条目。
+    downloadLandings: 1,
     // 未发布（预约 0 / 下线 2 / 非 0-2 的脏值）一律剔除；本夹具的 com.gone 是 status=9。
     gamesSkippedUnpublished: 1,
     gamesSkippedByIndexable: 0,
@@ -196,6 +208,13 @@ test('createSitemapBuilder: 构建期与运行时产出同形条目（分页 + �
   const mainUrls = sections.main.map((entry) => entry.url);
   const communityUrls = sections.community.map((entry) => entry.url);
   assert.ok(mainUrls.includes('https://apks.cc/app/com.a'));
+  assert.ok(mainUrls.includes('https://apks.cc/download/com.a/68f5d0ba8902ae6d797b83c9'));
+  assert.equal(mainUrls.includes('https://apks.cc/download/com.hidden/68f5d0ba8902ae6d797b83c8'), false);
+  assert.equal(mainUrls.includes('https://apks.cc/download/com.a/'), false);
+  const landingEntry = sections.main.find((entry) => entry.url.endsWith('/download/com.a/68f5d0ba8902ae6d797b83c9'));
+  assert.equal(landingEntry.changeFrequency, 'daily');
+  assert.equal(landingEntry.priority, 0.75);
+  assert.equal(landingEntry.lastModified.toISOString(), '2026-10-03T00:00:00.000Z');
   // 非 indexable 的游戏被过滤掉（与历史运行时行为一致）
   assert.equal(mainUrls.includes('https://apks.cc/app/com.gone'), false);
   // #133：主 sitemap 不再收录 /search?q=，也不该再去打搜索接口。
@@ -233,6 +252,7 @@ test('createSitemapBuilder: 未发布游戏剔除、已发布保留，页面条�
       headers: { 'content-type': 'application/json' },
     });
     if (parsed.pathname.endsWith('/seo/sitemap/games')) return payload(listed);
+    if (parsed.pathname.endsWith('/seo/sitemap/downloads')) return payload([]);
     if (parsed.pathname.endsWith('/seo/audit/games')) {
       return payload(listed.map((item) => ({ pkg: item.pkg, quality: { indexable: true } })));
     }
@@ -594,6 +614,85 @@ test('createSitemapBuilder: 社区节抓取失败只判 community 残缺，main 
   assert.equal(sections.community.length, 2);
 });
 
+test('createSitemapBuilder: 下载落地页端点失败时 complete.main=false', async () => {
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const payload = (list, total) => new Response(
+      JSON.stringify({ code: 0, data: { page: 1, pageSize: 500, total: total ?? list.length, list } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+    if (parsed.pathname.endsWith('/seo/sitemap/games')) return payload([{ pkg: 'com.a', status: 1 }]);
+    if (parsed.pathname.endsWith('/seo/audit/games')) {
+      return payload([{ pkg: 'com.a', quality: { indexable: true } }]);
+    }
+    if (parsed.pathname.endsWith('/seo/sitemap/downloads')) return new Response('{}', { status: 500 });
+    return payload([]);
+  };
+
+  const builder = createSitemapBuilder({ apiBaseUrl: 'https://api.test', siteUrl: 'https://apks.cc', fetchImpl });
+  const { sections, complete, stats } = await builder.buildEntries();
+
+  assert.equal(complete.main, false);
+  assert.equal(complete.community, true);
+  assert.equal(stats.downloadLandings, 0);
+  assert.ok(sections.main.some((entry) => entry.url === 'https://apks.cc/app/com.a'));
+});
+
+test('createSitemapBuilder: 下载落地页按 total 分页，后续页失败判 main 残缺但保留已取到的行', async () => {
+  const requestedPages = [];
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const page = Number(parsed.searchParams.get('page') || 1);
+    const pageSize = Number(parsed.searchParams.get('pageSize') || 500);
+    const payload = (list, total) => new Response(
+      JSON.stringify({ code: 0, data: { page, pageSize, total, list } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+    if (parsed.pathname.endsWith('/seo/sitemap/games')) return payload([{ pkg: 'com.a', status: 1 }], 1);
+    if (parsed.pathname.endsWith('/seo/audit/games')) {
+      return payload([{ pkg: 'com.a', quality: { indexable: true } }], 1);
+    }
+    if (parsed.pathname.endsWith('/seo/sitemap/downloads')) {
+      requestedPages.push(page);
+      // 按应用分页、一应用多渠道：第 1 页只有 1 行但 total=1000，必须继续拉第 2 页。
+      if (page === 1) {
+        return payload([{ pkg: 'com.a', channel_id: '68f5d0ba8902ae6d797b83c9' }], 1000);
+      }
+      return new Response('{}', { status: 500 });
+    }
+    return payload([], 0);
+  };
+
+  const builder = createSitemapBuilder({ apiBaseUrl: 'https://api.test', siteUrl: 'https://apks.cc', fetchImpl });
+  const { sections, complete, stats } = await builder.buildEntries();
+
+  // 构建期 fetchJson 失败会重试第 2 页一次；只断言页序列覆盖了 1、2 且没有重复拉第 1 页。
+  assert.deepEqual([...new Set(requestedPages)], [1, 2]);
+  assert.equal(requestedPages.filter((page) => page === 1).length, 1);
+  assert.equal(complete.main, false);
+  assert.equal(stats.downloadLandings, 1);
+  assert.ok(sections.main.some((entry) => entry.url === 'https://apks.cc/download/com.a/68f5d0ba8902ae6d797b83c9'));
+});
+
+test('toDownloadLandingEntry: pkg/channel_id 校验与字段口径', () => {
+  const absolute = (target) => `https://apks.cc${target}`;
+  const channelId = '68f5d0ba8902ae6d797b83c9';
+
+  assert.equal(toDownloadLandingEntry({ pkg: '', channel_id: channelId }, absolute), null);
+  assert.equal(toDownloadLandingEntry({ pkg: 'com.a', channel_id: 'not-an-object-id' }, absolute), null);
+  assert.deepEqual(
+    toDownloadLandingEntry({ pkg: 'com.a', channel_id: channelId, updated_at: '2026-12-19T00:00:00.000Z' }, absolute),
+    {
+      url: `https://apks.cc/download/com.a/${channelId}`,
+      lastModified: new Date('2026-12-19T00:00:00.000Z'),
+      changeFrequency: 'daily',
+      priority: 0.75,
+    },
+  );
+  const noDate = toDownloadLandingEntry({ pkg: 'com.a', channel_id: channelId }, absolute);
+  assert.equal(noDate.lastModified, undefined);
+});
+
 // ---- 分片（#269）：priority + 长尾片 ----
 
 const shardGames = (count) => Array.from({ length: count }, (_, index) => ({
@@ -667,6 +766,53 @@ test('buildShards: 游戏数不足 priorityCount 时没有长尾片，不产生�
   const { priority, tails } = buildShards([...STATIC_TAIL, ...shardGames(5)], { priorityCount: 300 });
   assert.equal(priority.length, STATIC_TAIL.length + 5);
   assert.equal(tails.size, 0);
+});
+
+test('buildShards: 下载落地页全部进长尾片、不进 priority、与同 pkg 详情页同片且覆盖全集', () => {
+  const channelId = '68f5d0ba8902ae6d797b83c9';
+  const details = shardGames(10);
+  const landings = [
+    // game9 的详情页在 priority，落地页仍必须进长尾片
+    {
+      url: `https://apks.cc/download/com.example.game9/${channelId}`,
+      lastModified: new Date('2026-02-01T00:00:00.000Z'),
+      changeFrequency: 'daily',
+      priority: 0.75,
+    },
+    // game1 的详情页在长尾片，落地页应与它落同一片
+    {
+      url: `https://apks.cc/download/com.example.game1/${channelId}`,
+      lastModified: new Date('2026-01-02T00:00:00.000Z'),
+      changeFrequency: 'daily',
+      priority: 0.75,
+    },
+  ];
+  const entries = [...STATIC_TAIL, ...details, ...landings];
+  const { priority, tails } = buildShards(entries, { priorityCount: 3, shardSize: 5 });
+
+  const priorityUrls = priority.map((entry) => entry.url);
+  assert.deepEqual(priorityUrls, [...STATIC_TAIL, ...details.slice(-3).reverse()].map((entry) => entry.url));
+  assert.equal(priorityUrls.some((url) => url.includes('/download/')), false);
+
+  const tailEntries = [...tails.values()].flat();
+  assert.equal(tailEntries.length, details.length - 3 + landings.length);
+  const tailUrls = tailEntries.map((entry) => entry.url);
+  for (const landing of landings) assert.ok(tailUrls.includes(landing.url), `${landing.url} 应进长尾片`);
+
+  const shardOf = (url) => {
+    for (const [index, list] of tails) {
+      if (list.some((entry) => entry.url === url)) return index;
+    }
+    return null;
+  };
+  const detailShard = shardOf('https://apks.cc/app/com.example.game1');
+  assert.ok(detailShard !== null);
+  assert.equal(shardOf(`https://apks.cc/download/com.example.game1/${channelId}`), detailShard);
+
+  const all = [...priority, ...tailEntries].map((entry) => entry.url);
+  assert.equal(all.length, entries.length);
+  assert.equal(new Set(all).size, entries.length);
+  assert.deepEqual(new Set(all), new Set(entries.map((entry) => entry.url)));
 });
 
 test('分片文件名 ↔ 线上 URL 映射唯一，参数非法/越界返回 null', () => {

@@ -88,8 +88,15 @@ function isGameEntry(entry) {
   return typeof entry?.url === 'string' && /\/app\/[^/?#]+$/.test(entry.url);
 }
 
+/** 下载落地页条目识别：`/download/{pkg}/{channelId}`，游戏附属条目但不进 priority。 */
+function isDownloadLandingEntry(entry) {
+  return typeof entry?.url === 'string' && /\/download\/[^/?#]+\/[^/?#]+$/.test(entry.url);
+}
+
+/** 从详情页 / 下载落地页 URL 解出所属游戏 pkg（落地页用于与详情页落同一分片桶）。 */
 function gamePkgFromUrl(url) {
-  const match = /\/app\/([^/?#]+)$/.exec(String(url || ''));
+  const raw = String(url || '');
+  const match = /\/app\/([^/?#]+)$/.exec(raw) || /\/download\/([^/?#]+)\/[^/?#]+$/.exec(raw);
   if (!match) return null;
   try {
     return decodeURIComponent(match[1]);
@@ -116,12 +123,14 @@ export function hashPkgToShard(pkg, shardCount) {
 /**
  * 把主 sitemap 条目切成「priority 片 + 长尾分片」（纯函数，#269）。
  *
- * - priority：非详情页条目（静态入口 + 分类页，保持输入顺序）+ 最近更新的前 `priorityCount` 个详情页
+ * - priority：非游戏附属条目（静态入口 + 分类页，保持输入顺序）+ 最近更新的前 `priorityCount` 个详情页
  *   （按 lastModified 倒序挑选；files 里不带时间戳的排最后，保证确定性）。
+ *   下载落地页不进 priority，保住 priority 片的抓取预算。
  *   本轮 priority 走 updated_at 倒序是临时口径，后续要换成 growth-daily 的 top_games —— 见
  *   scripts/generate-sitemap.mjs 的 `shortcut:` 注释。
- * - tails：余下详情页按 pkg 稳定哈希分桶，每桶容量约 `shardSize`（桶数 = ceil(条数/容量)），
- *   空桶剔掉后连续编号 1..N（空桶落盘会被 validateStaticSitemap 判为非法）。
+ * - tails：余下详情页 + 全部下载落地页按所属游戏 pkg 稳定哈希分桶（同 pkg 详情页与落地页同片），
+ *   每桶容量约 `shardSize`（桶数 = ceil(条数/容量)），空桶剔掉后连续编号 1..N（空桶落盘会被
+ *   validateStaticSitemap 判为非法）。
  *
  * @param {Array<{url: string, lastModified?: Date|string}>} entries 主 sitemap 全量条目
  * @returns {{priority: Array, tails: Map<number, Array>, shardCount: number}}
@@ -131,8 +140,9 @@ export function buildShards(entries, options = {}) {
   const shardSize = Math.max(1, Number(options.shardSize ?? SITEMAP_SHARD_SIZE));
   const list = Array.isArray(entries) ? entries : [];
 
-  const nonGame = list.filter((entry) => !isGameEntry(entry));
+  const nonGame = list.filter((entry) => !isGameEntry(entry) && !isDownloadLandingEntry(entry));
   const games = list.filter((entry) => isGameEntry(entry));
+  const downloadLandings = list.filter((entry) => isDownloadLandingEntry(entry));
 
   // 稳定排序：时间倒序，同时间按 url 升序，保证同一份输入永远得到同一份 priority 片。
   const ranked = games
@@ -141,7 +151,7 @@ export function buildShards(entries, options = {}) {
     .map((item) => item.entry);
 
   const priority = [...nonGame, ...ranked.slice(0, priorityCount)];
-  const tail = ranked.slice(priorityCount);
+  const tail = [...ranked.slice(priorityCount), ...downloadLandings];
 
   const buckets = Math.max(1, Math.ceil(tail.length / shardSize));
   const byBucket = new Map();
@@ -270,6 +280,19 @@ function toGameEntry(item, absolute) {
     lastModified: lastmod,
     changeFrequency: 'daily',
     priority: 0.8,
+  };
+}
+
+/** 下载落地页条目：pkg 非空且 channel_id 为合法 ObjectId 才生成，lastmod 只取真实 updated_at。 */
+export function toDownloadLandingEntry(item, absolute) {
+  const pkg = String(item?.pkg || '').trim();
+  const channelId = String(item?.channel_id || '').trim();
+  if (!pkg || !/^[a-fA-F0-9]{24}$/.test(channelId)) return null;
+  return {
+    url: absolute(`/download/${encodeURIComponent(pkg)}/${encodeURIComponent(channelId)}`),
+    lastModified: parseDate(item?.updated_at),
+    changeFrequency: 'daily',
+    priority: 0.75,
   };
 }
 
@@ -463,6 +486,36 @@ export function createSitemapBuilder(options = {}) {
     return { entries: result, rawCount: items.length, unpublishedSkipped, complete };
   }
 
+  /**
+   * 下载落地页：按应用分页，每页 list 行数可能多于 pageSize（一应用多渠道），
+   * 因此不能套用 fetchPaged 的「list.length < pageSize 结束」，改用 total 算总页数。
+   * 任一分页失败（null / 非数组）complete=false，调用方据此不落盘残缺 main。
+   */
+  async function fetchDownloadLandings() {
+    const fetchPage = async (page) =>
+      extractList(await fetchJson(`/seo/sitemap/downloads?page=${page}&pageSize=${SITEMAP_PAGE_SIZE}`));
+    const first = await fetchPage(1);
+    if (!first || !Array.isArray(first.list)) return { entries: [], complete: false };
+    const total = Math.max(0, Number(first.total || 0));
+    const totalPages = Math.min(SITEMAP_MAX_PAGES, Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE)));
+    let complete = true;
+    const items = [...first.list];
+    if (totalPages > 1) {
+      const rest = await mapWithConcurrency(
+        Array.from({ length: totalPages - 1 }, (_, index) => index + 2),
+        SITEMAP_FETCH_CONCURRENCY,
+        fetchPage,
+      );
+      complete = rest.every((data) => data && Array.isArray(data.list));
+      for (const data of rest) {
+        if (data && Array.isArray(data.list)) items.push(...data.list);
+      }
+    }
+    const result = [];
+    collect(items, toDownloadLandingEntry, new Set(), result);
+    return { entries: result, complete };
+  }
+
   async function fetchCommunityPostsFromFeed() {
     const result = [];
     const seen = new Set();
@@ -590,20 +643,23 @@ export function createSitemapBuilder(options = {}) {
    * 是否落盘/降级。main 与 community 的 complete 各自独立：一份残缺不该拖垮另一份。
    */
   async function buildEntries() {
-    const [games, indexable] = await Promise.all([
+    const [games, indexable, downloads] = await Promise.all([
       fetchGamesFromSeoEndpoint(),
       fetchIndexableGamePackages(),
+      fetchDownloadLandings(),
     ]);
     const indexablePackages = indexable.packages;
     if (!indexable.complete) {
       logger.warn('[sitemap] 质量审计接口不完整，本次不做 indexable 过滤（宁可多收录，也不漏掉游戏）');
     }
-    const gameEntries = indexablePackages
-      ? games.entries.filter((entry) => {
-          const pkg = decodeURIComponent(new URL(entry.url).pathname.split('/').pop() || '');
-          return indexablePackages.has(pkg);
+    const filterByIndexable = (entries) => (indexablePackages
+      ? entries.filter((entry) => {
+          const pkg = gamePkgFromUrl(entry.url);
+          return Boolean(pkg) && indexablePackages.has(pkg);
         })
-      : games.entries;
+      : entries);
+    const gameEntries = filterByIndexable(games.entries);
+    const downloadEntries = filterByIndexable(downloads.entries);
 
     const [posts, albums, topics, categoryPages] = await Promise.all([
       fetchCommunityPostsFromFeed(),
@@ -619,6 +675,7 @@ export function createSitemapBuilder(options = {}) {
       ...buildStaticEntries('main'),
       ...categoryPages,
       ...gameEntries,
+      ...downloadEntries,
     ];
     const community = [
       ...buildStaticEntries('community'),
@@ -633,7 +690,7 @@ export function createSitemapBuilder(options = {}) {
       apiReachable: games.rawCount > 0,
       // 任一节抓取不完整（分页失败/接口报错）时不得落盘成静态快照，否则会把 URL 静默删掉。
       complete: {
-        main: games.complete && indexable.complete,
+        main: games.complete && indexable.complete && downloads.complete,
         community: posts.complete && albums.complete && topics.complete,
       },
       stats: {
@@ -641,6 +698,7 @@ export function createSitemapBuilder(options = {}) {
         staticCommunity: COMMUNITY_STATIC_PATHS.length,
         categoryPages: categoryPages.length,
         games: gameEntries.length,
+        downloadLandings: downloadEntries.length,
         gamesSkippedUnpublished: games.unpublishedSkipped,
         gamesSkippedByIndexable: games.entries.length - gameEntries.length,
         posts: posts.entries.length,

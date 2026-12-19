@@ -221,6 +221,7 @@ async function generate() {
   log(
     `urlCount main=${sections.main.length} community=${sections.community.length} buildTime=${buildTime}；` +
       `games=${stats.games}（未发布剔除 ${stats.gamesSkippedUnpublished}、质量审计过滤 ${stats.gamesSkippedByIndexable}） ` +
+      `downloadLandings=${stats.downloadLandings} ` +
       `posts=${stats.posts} topics=${stats.topics} albums=${stats.albums}；${Date.now() - startedAt} ms`,
   );
   return 0;
