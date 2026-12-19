@@ -454,7 +454,7 @@ export interface DownloadLandingMetadataInput {
 }
 
 const DEFAULT_SITE_NAME = 'APKScc';
-const NO_INDEX_DESCRIPTION = '确认版本、包大小与校验值后继续下载；旧链接与站内下载入口行为不变。';
+const NO_INDEX_DESCRIPTION = '该下载渠道暂不可用或游戏信息暂未获取到，请返回游戏详情页查看其它下载渠道。';
 const PLACEHOLDER_COPY_PATTERN = /未知|暂无/;
 
 /**
@@ -472,7 +472,7 @@ export function buildDownloadLandingMetadata(input: DownloadLandingMetadataInput
   if (!indexable) {
     const canonical = pkg ? `/app/${encodeURIComponent(pkg)}` : '/app';
     return {
-      title: buildSeoTitle(gameName ? `${gameName}下载` : '游戏下载', siteName),
+      title: { absolute: buildSeoTitle(gameName ? `${gameName}下载` : '游戏下载', siteName) },
       description: NO_INDEX_DESCRIPTION,
       alternates: { canonical },
       robots: { index: false, follow: true },
@@ -538,7 +538,7 @@ export function buildDownloadLandingMetadata(input: DownloadLandingMetadataInput
     : [];
 
   return {
-    title,
+    title: { absolute: title },
     description,
     keywords,
     robots: {

@@ -53,7 +53,7 @@ import type {
  * 外部浏览器从 302 入口被分流到这里，先看版本/包大小/更新日/来源/校验值，
  * 再点「继续下载」走原 `/app/{pkg}/download/{channelId}?confirm=1`（计数与签发不变）。
  *
- * 这是转化页不是 SEO 页：恒 noindex，canonical 指回详情页，不进 sitemap。
+ * 下载介绍页：可收录，自指 canonical，noindex 只用于失败/无效页。
  * 渠道匹配不到、上游故障都渲染带出口的提示页，不抛 500，也不渲染空壳。
  */
 

@@ -286,12 +286,11 @@ test('metadata：可收录时 index/follow、自指 canonical、标题描述与 
       'max-video-preview': -1,
     },
   });
-  assert.equal(
-    metadata.title,
-    buildSeoTitle('演示游戏下载（官网下载）_演示游戏安卓版APK下载', 'APKScc'),
-  );
-  assert.match(metadata.title, /演示游戏/);
-  assert.match(metadata.title, /官网下载/);
+  assert.deepEqual(metadata.title, {
+    absolute: buildSeoTitle('演示游戏下载（官网下载）_演示游戏安卓版APK下载', 'APKScc'),
+  });
+  assert.match(metadata.title.absolute, /演示游戏/);
+  assert.match(metadata.title.absolute, /官网下载/);
   assert.ok(metadata.description.length <= 155);
   assert.match(metadata.description, /官网下载/);
   assert.match(metadata.description, /4\.6\.1/);
@@ -308,7 +307,7 @@ test('metadata：可收录时 index/follow、自指 canonical、标题描述与 
   assert.equal(metadata.openGraph.type, 'website');
   assert.equal(metadata.openGraph.locale, 'zh_CN');
   assert.equal(metadata.openGraph.siteName, 'APKScc');
-  assert.equal(metadata.openGraph.title, metadata.title);
+  assert.equal(metadata.openGraph.title, metadata.title.absolute);
   assert.equal(metadata.openGraph.description, metadata.description);
   assert.deepEqual(metadata.openGraph.images, [
     {
@@ -319,7 +318,7 @@ test('metadata：可收录时 index/follow、自指 canonical、标题描述与 
     },
   ]);
   assert.equal(metadata.twitter.card, 'summary_large_image');
-  assert.equal(metadata.twitter.title, metadata.title);
+  assert.equal(metadata.twitter.title, metadata.title.absolute);
   assert.deepEqual(metadata.twitter.images, ['https://cdn.example.com/hero.png']);
 });
 
@@ -333,13 +332,14 @@ test('metadata：不可收录时 noindex、canonical 回落详情页、固定说
   });
   assert.deepEqual(forced.robots, { index: false, follow: true });
   assert.equal(forced.alternates.canonical, `/app/${PKG}`);
-  assert.equal(forced.title, buildSeoTitle('演示游戏下载', 'APKScc'));
+  assert.deepEqual(forced.title, { absolute: buildSeoTitle('演示游戏下载', 'APKScc') });
+  assert.match(forced.description, /该下载渠道暂不可用或游戏信息暂未获取到/);
   assert.doesNotMatch(forced.description, /未知|暂无/);
 
   const noGame = buildDownloadLandingMetadata({ pkg: PKG, channelId: CHANNEL });
   assert.deepEqual(noGame.robots, { index: false, follow: true });
   assert.equal(noGame.alternates.canonical, `/app/${PKG}`);
-  assert.equal(noGame.title, buildSeoTitle('游戏下载', 'APKScc'));
+  assert.deepEqual(noGame.title, { absolute: buildSeoTitle('游戏下载', 'APKScc') });
 
   const noPkg = buildDownloadLandingMetadata({ channelId: CHANNEL, gameName: '演示游戏' });
   assert.deepEqual(noPkg.robots, { index: false, follow: true });
