@@ -30,11 +30,12 @@ import {
 } from '@/lib/game-detail-resilience';
 import { gamePageCacheTag } from '@/lib/game-page-cache';
 import { isCanonicalPackageName } from '@/lib/game-pkg-canonical';
+import { readGameSeoAliases } from '@/lib/game-seo-aliases';
+import { normalizeRecommendedGamesPayload } from '@/lib/recommended-games';
 import type { ApiRecommendedGame, CommunityPost, GameDetailData, GamePageSnapshot, SiteConfig } from '@/types';
 
 const DETAIL_REVALIDATE_SECONDS = 900;
 const SEO_SNAPSHOT_VERSION = '2';
-const MAX_SERVER_RECOMMENDED_GAMES = 10;
 const MIN_DETAIL_RELATED_NEWS = 3;
 const MAX_DETAIL_RELATED_NEWS = 5;
 // 后端 /game/recommendedApp 自带 ≤2500ms 的库侧预算，超预算时先走同分类/热门兜底再返回，
@@ -211,33 +212,6 @@ async function resolveDetailRelatedNews(
   return items.slice(0, MAX_DETAIL_RELATED_NEWS);
 }
 
-// GameSeoContent 类型尚未声明 aliases，但后台写入与快照都会原样下发该字段。
-// 数据侧存在两代来源：seo.aliases（人工/后台写入）与 metadata.chs|cht|en（采集时
-// 抓到的多语言名称）。后者在中文游戏上就是用户实际搜索的别名，这里合并兜底，
-// 避免「有中文名但标题里看不到」的情况。
-function readGameSeoAliases(game: GameDetailData['app']): string[] | null {
-  const stored = (
-    game.seo as (typeof game.seo & { aliases?: string[] | null }) | undefined
-  )?.aliases;
-  const candidates: string[] = Array.isArray(stored) ? [...stored] : [];
-  const metadata = game.metadata as
-    | { chs?: unknown; cht?: unknown; en?: unknown }
-    | undefined;
-  for (const value of [metadata?.chs, metadata?.cht, metadata?.en]) {
-    if (typeof value === 'string') candidates.push(value);
-  }
-  const aliases = candidates
-    .map((value) =>
-      value
-        .replace(/\s*[(（][A-Za-z0-9 .,:'"&!\-]+[)）]\s*$/, '')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
-    .filter((value) => value && value !== (game.name || '').trim());
-  const unique = [...new Set(aliases)];
-  return unique.length ? unique : null;
-}
-
 function normalizeRelatedNewsPayload(payload: unknown): RelatedNewsItem[] {
   if (!Array.isArray(payload)) return [];
   return payload.map((value) => {
@@ -254,38 +228,6 @@ function normalizeRelatedNewsPayload(payload: unknown): RelatedNewsItem[] {
       date: formatNewsDate(item.rawTimestamp || item.publish_at || item.timestamp),
     };
   }).filter((item): item is RelatedNewsItem => Boolean(item)).slice(0, 4);
-}
-
-function isRecommendedGame(input: unknown): input is ApiRecommendedGame {
-  if (!input || typeof input !== 'object') return false;
-  const item = input as Partial<ApiRecommendedGame>;
-  return Boolean(normalizeText(item.name) && normalizeText(item.pkg));
-}
-
-function normalizeRecommendedGamesPayload(
-  payload: unknown,
-  currentGame: GameDetailData['app'],
-): ApiRecommendedGame[] {
-  const list = Array.isArray(payload)
-    ? payload
-    : Array.isArray((payload as { data?: unknown } | null)?.data)
-      ? (payload as { data: unknown[] }).data
-      : [];
-  const currentId = normalizeText(currentGame._id);
-  const currentPkg = normalizeText(currentGame.pkg).toLowerCase();
-  const seenPackages = new Set<string>();
-
-  return list
-    .filter(isRecommendedGame)
-    .filter((item) => {
-      const itemId = normalizeText(item._id);
-      const itemPkg = normalizeText(item.pkg).toLowerCase();
-      if (!itemPkg || itemId === currentId || itemPkg === currentPkg) return false;
-      if (seenPackages.has(itemPkg)) return false;
-      seenPackages.add(itemPkg);
-      return true;
-    })
-    .slice(0, MAX_SERVER_RECOMMENDED_GAMES);
 }
 
 async function getSiteConfig(): Promise<SiteConfig | null> {

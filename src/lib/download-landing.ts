@@ -15,7 +15,16 @@ import { readCardDownloadSurface } from '@/lib/card-download-entry';
 import { buildGameTrustItems, type GameTrustItem } from '@/lib/game-trust-strip';
 import { isDownloadChannelId, resolveDownloadRedirectId } from '@/lib/game-download-redirect';
 import { resolveGameName } from '@/lib/game-display-name';
-import type { ApiDownloadResource, ApiGameDetail } from '@/types';
+import {
+  absoluteUrl,
+  buildSeoDescription,
+  buildSeoTitle,
+  clampSeoDescription,
+  normalizeSeoAssetUrl,
+  normalizeText,
+  sanitizeSeoText,
+} from '@/lib/seo';
+import type { ApiDownloadResource, ApiGameDetail, ApiRecommendedGame } from '@/types';
 
 export type DownloadLandingMode = 'off' | 'external' | 'all';
 
@@ -225,6 +234,80 @@ export function buildInstallTroubleshootingLinks(): DownloadLandingTroubleshooti
   ];
 }
 
+export interface DownloadLandingRecommendedGame {
+  key: string;
+  name: string;
+  meta: string;
+  icon: string;
+  href: string;
+}
+
+const RECOMMENDED_META_SUMMARY_MAX = 60;
+const RECOMMENDED_GAMES_DEFAULT_LIMIT = 6;
+
+function formatRecommendedRating(star: unknown): string {
+  const value = Number(star);
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return `${value.toFixed(1)} 分`;
+}
+
+function clampRecommendedSummary(input?: string | null): string {
+  const text = sanitizeSeoText(input);
+  if (!text || text.length <= RECOMMENDED_META_SUMMARY_MAX) return text;
+  return `${text.slice(0, RECOMMENDED_META_SUMMARY_MAX - 1).trim()}…`;
+}
+
+/**
+ * 推荐游戏卡片模型：剔除当前游戏（`_id` 或 pkg 相同）、按 pkg 去重、最多 `limit` 条。
+ * 评分与简介都来自接口真实字段，简介缺失时才退回中性文案「同类游戏推荐」。
+ */
+export function buildDownloadLandingRecommendedGames(
+  items: ApiRecommendedGame[] | null | undefined,
+  current: { _id?: unknown; pkg?: unknown } | null | undefined,
+  limit = RECOMMENDED_GAMES_DEFAULT_LIMIT,
+): DownloadLandingRecommendedGame[] {
+  const max =
+    typeof limit === 'number' && Number.isFinite(limit) && limit > 0
+      ? Math.floor(limit)
+      : limit === 0
+        ? 0
+        : RECOMMENDED_GAMES_DEFAULT_LIMIT;
+  if (max <= 0) return [];
+
+  const currentId = normalizeText(current?._id == null ? '' : String(current._id));
+  const currentPkg = normalizeText(current?.pkg == null ? '' : String(current.pkg)).toLowerCase();
+  const seenPackages = new Set<string>();
+  const result: DownloadLandingRecommendedGame[] = [];
+
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== 'object') continue;
+    const pkg = normalizeText(String(item.pkg ?? ''));
+    if (!pkg) continue;
+    const itemId = normalizeText(String(item._id ?? ''));
+    const normalizedPkg = pkg.toLowerCase();
+    if ((currentId && itemId === currentId) || (currentPkg && normalizedPkg === currentPkg)) {
+      continue;
+    }
+    if (seenPackages.has(normalizedPkg)) continue;
+    seenPackages.add(normalizedPkg);
+
+    const name = normalizeText(String(item.name ?? '')) || pkg;
+    const rating = formatRecommendedRating(item.star);
+    const summary = clampRecommendedSummary(item.summary);
+    const meta = rating ? `${rating} · ${summary || '同类游戏推荐'}` : summary || '同类游戏推荐';
+    result.push({
+      key: normalizedPkg,
+      name,
+      meta,
+      icon: String(item.icon || '').trim(),
+      href: `/app/${encodeURIComponent(pkg)}`,
+    });
+    if (result.length >= max) break;
+  }
+
+  return result;
+}
+
 export interface DownloadLandingView {
   gameName: string;
   icon: string;
@@ -240,6 +323,12 @@ export interface DownloadLandingView {
   /** 完整校验值，供复制/比对；没有时为空串。 */
   signature: string;
   trustItems: GameTrustItem[];
+  summary: string;
+  tags: string[];
+  developer: string;
+  channelDescription: string;
+  screenshots: string[];
+  recommendedGames: DownloadLandingRecommendedGame[];
   canonicalPath: string;
   detailHref: string;
   continueHref: string;
@@ -254,6 +343,7 @@ export interface DownloadLandingViewInput {
   fallbackId?: string | null;
   /** 列表卡直下（#315）的 `surface=list`；其它来源为空。 */
   surface?: unknown;
+  recommendedGames?: ApiRecommendedGame[] | null;
 }
 
 /**
@@ -293,10 +383,32 @@ export function buildDownloadLandingView(
     trustItems.find((item) => item.key === key)?.value || '';
 
   const signature = normalizeResourceSignature(resource.signature);
-  const canonicalPath = `/app/${encodeURIComponent(pkg)}`;
+  // 落地页自身作为可收录页：canonical 自指（不含 query），详情页链接独立。
+  const detailHref = `/app/${encodeURIComponent(pkg)}`;
+  const canonicalPath = `/download/${encodeURIComponent(pkg)}/${encodeURIComponent(channelId)}`;
   // 列表卡进来的来源位要跟着「继续下载」回到 302 入口，否则落地页会把 list 归因冲掉。
   const cardSurface = readCardDownloadSurface(input.surface);
   const continueQuery = cardSurface ? `confirm=1&surface=${cardSurface}` : 'confirm=1';
+
+  const summary = clampSeoDescription(sanitizeSeoText(app.summary || app.description), 160);
+  const tags = Array.from(
+    new Set(
+      (Array.isArray(app.tags) ? app.tags : [])
+        .map((tag) => sanitizeSeoText(tag))
+        .filter(Boolean),
+    ),
+  ).slice(0, 6);
+  const developer = normalizeText(app.developer);
+  const channelDescription = normalizeText(resource.channel?.description);
+  const screenshots = (Array.isArray(app.detail_images) ? app.detail_images : [])
+    .map((item) => normalizeText(item))
+    .filter(Boolean)
+    .slice(0, 8);
+  const recommendedGames = buildDownloadLandingRecommendedGames(
+    input.recommendedGames,
+    { _id: app._id, pkg },
+    RECOMMENDED_GAMES_DEFAULT_LIMIT,
+  );
 
   return {
     gameName: resolveGameName(app) || pkg,
@@ -311,9 +423,15 @@ export function buildDownloadLandingView(
     signatureShort: signature ? signature.slice(0, 12) : '',
     signature,
     trustItems,
+    summary,
+    tags,
+    developer,
+    channelDescription,
+    screenshots,
+    recommendedGames,
     canonicalPath,
-    detailHref: canonicalPath,
-    continueHref: `${canonicalPath}/download/${encodeURIComponent(channelId)}?${continueQuery}`,
+    detailHref,
+    continueHref: `${detailHref}/download/${encodeURIComponent(channelId)}?${continueQuery}`,
     troubleshooting: buildInstallTroubleshootingLinks(),
   };
 }
@@ -321,23 +439,140 @@ export function buildDownloadLandingView(
 export interface DownloadLandingMetadataInput {
   /** 用于拼 canonical 的包名（或入口原始标识）。 */
   pkg?: unknown;
+  channelId?: unknown;
   gameName?: unknown;
   channelName?: unknown;
+  version?: unknown;
+  sizeText?: unknown;
+  updatedText?: unknown;
+  summary?: unknown;
+  tags?: unknown;
+  siteName?: unknown;
+  heroImage?: unknown;
+  /** `false` 时按不可收录处理（失败页/无效页）。 */
+  indexable?: unknown;
 }
 
+const DEFAULT_SITE_NAME = 'APKScc';
+const NO_INDEX_DESCRIPTION = '确认版本、包大小与校验值后继续下载；旧链接与站内下载入口行为不变。';
+const PLACEHOLDER_COPY_PATTERN = /未知|暂无/;
+
 /**
- * 落地页 metadata：转化页不是 SEO 页，恒 `noindex, follow`，canonical 指回详情页。
+ * 落地页 metadata：可收录页输出自指 canonical + index, follow + Software 结构化描述；
+ * 失败页/无效页（`indexable: false` 或缺 pkg/gameName）回落 `noindex, follow` 与详情页 canonical。
  */
 export function buildDownloadLandingMetadata(input: DownloadLandingMetadataInput = {}) {
   const pkg = String(input.pkg || '').trim();
-  const gameName = String(input.gameName || '').trim();
-  const channelName = String(input.channelName || '').trim();
-  const suffix = channelName ? `（${channelName}）` : '';
+  const channelId = String(input.channelId || '').trim();
+  const gameName = sanitizeSeoText(String(input.gameName ?? ''));
+  const channelName = sanitizeSeoText(String(input.channelName ?? ''));
+  const siteName = sanitizeSeoText(String(input.siteName ?? '')) || DEFAULT_SITE_NAME;
+  const indexable = input.indexable !== false && Boolean(pkg && gameName);
+
+  if (!indexable) {
+    const canonical = pkg ? `/app/${encodeURIComponent(pkg)}` : '/app';
+    return {
+      title: buildSeoTitle(gameName ? `${gameName}下载` : '游戏下载', siteName),
+      description: NO_INDEX_DESCRIPTION,
+      alternates: { canonical },
+      robots: { index: false, follow: true },
+    };
+  }
+
+  const channelSuffix = channelName ? `（${channelName}）` : '';
+  const canonicalPath = `/download/${encodeURIComponent(pkg)}/${encodeURIComponent(channelId)}`;
+  const title = buildSeoTitle(
+    `${gameName}下载${channelSuffix}_${gameName}安卓版APK下载`,
+    siteName,
+  );
+  // 可选字段带「未知/暂无」占位词时整项丢弃，宁可不写也不把占位词带进 meta description。
+  const rawVersion = sanitizeSeoText(String(input.version ?? ''));
+  const rawSizeText = sanitizeSeoText(String(input.sizeText ?? ''));
+  const rawUpdatedText = sanitizeSeoText(String(input.updatedText ?? ''));
+  const rawSummary = sanitizeSeoText(String(input.summary ?? ''));
+  const version = PLACEHOLDER_COPY_PATTERN.test(rawVersion) ? '' : rawVersion;
+  const sizeText = PLACEHOLDER_COPY_PATTERN.test(rawSizeText) ? '' : rawSizeText;
+  const updatedText = PLACEHOLDER_COPY_PATTERN.test(rawUpdatedText) ? '' : rawUpdatedText;
+  const summary = PLACEHOLDER_COPY_PATTERN.test(rawSummary) ? '' : rawSummary;
+  const tags = Array.from(
+    new Set(
+      (Array.isArray(input.tags) ? input.tags : [])
+        .map((tag) => sanitizeSeoText(String(tag ?? '')))
+        .filter((tag) => tag && !PLACEHOLDER_COPY_PATTERN.test(tag)),
+    ),
+  );
+  const facts = [
+    version ? `版本 ${version}` : '',
+    sizeText ? `包大小 ${sizeText}` : '',
+    updatedText ? `更新日期 ${updatedText}` : '',
+  ].filter(Boolean);
+  const lead = `${gameName}${channelSuffix}安卓版APK下载${facts.length ? `，${facts.join('，')}` : ''}`;
+  const description = buildSeoDescription(
+    lead,
+    [
+      summary,
+      tags.length ? `游戏标签：${tags.join('、')}` : '',
+      `${gameName}安卓APK下载，提供版本与安装包校验信息`,
+    ],
+    { max: 155 },
+  );
+  const keywords = Array.from(
+    new Set(
+      [
+        gameName,
+        `${gameName}下载`,
+        `${gameName}安卓版`,
+        `${gameName}APK下载`,
+        channelName,
+        channelName ? `${gameName}${channelName}` : '',
+        ...tags,
+      ]
+        .map((item) => sanitizeSeoText(item))
+        .filter(Boolean),
+    ),
+  ).slice(0, 20);
+  const canonicalUrl = absoluteUrl(canonicalPath);
+  const heroUrl = normalizeSeoAssetUrl(String(input.heroImage || ''));
+  const openGraphImages = heroUrl
+    ? [{ url: heroUrl, width: 1200, height: 630, alt: gameName }]
+    : [];
 
   return {
-    title: gameName ? `${gameName} 下载${suffix}` : '游戏下载',
-    description: '确认版本、包大小与校验值后继续下载；旧链接与站内下载入口行为不变。',
-    alternates: { canonical: pkg ? `/app/${encodeURIComponent(pkg)}` : '/app' },
-    robots: { index: false, follow: true } as const,
+    title,
+    description,
+    keywords,
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        'max-image-preview': 'large' as const,
+        'max-snippet': -1,
+        'max-video-preview': -1,
+      },
+    },
+    alternates: {
+      canonical: canonicalPath,
+      languages: {
+        'zh-CN': canonicalPath,
+        'x-default': canonicalPath,
+      },
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      type: 'website' as const,
+      locale: 'zh_CN',
+      siteName,
+      images: openGraphImages,
+    },
+    twitter: {
+      card: 'summary_large_image' as const,
+      title,
+      description,
+      images: heroUrl ? [heroUrl] : [],
+    },
   };
 }

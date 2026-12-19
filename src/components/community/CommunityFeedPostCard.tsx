@@ -457,9 +457,6 @@ export default function CommunityFeedPostCard({
                   >
                     {post.user.name}
                   </Link>
-                  {post.authorUsername ? (
-                    <span className="text-xs text-muted-foreground">@{post.authorUsername}</span>
-                  ) : null}
                   {post.isTop ? (
                     <Badge className="h-5 rounded-md bg-[hsl(var(--tone-amber)/0.14)] px-1.5 text-[10px] font-medium text-[hsl(var(--tone-amber))] hover:bg-[hsl(var(--tone-amber)/0.18)]">
                       置顶
