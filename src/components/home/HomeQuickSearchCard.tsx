@@ -1,9 +1,11 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 
-import SearchOverlay from '@/components/layout/SearchOverlay';
+// 搜索弹层只在点开时加载，避免首页初始 chunk 带上整套搜索结果 UI。
+const SearchOverlay = dynamic(() => import('@/components/layout/SearchOverlay'), { ssr: false });
 
 export default function HomeQuickSearchCard() {
   const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);

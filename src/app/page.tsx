@@ -18,13 +18,15 @@ import {
 
 import GameAnnouncements from '@/components/game-announcements';
 import CardDownloadCta from '@/components/card-download-cta';
-import HeroScrollSection from '@/components/home/HeroScrollSection';
-import HomeDynamicPosts from '@/components/home/HomeDynamicPosts';
+import {
+  HeroScrollSection,
+  HomeDynamicPosts,
+  PreregFollowButton,
+  RecentUpdatesSection,
+} from '@/components/home/HomeBelowFold.client';
 import HomeHeroCarousel from '@/components/home/HomeHeroCarousel';
 import HomeNewsListReplica from '@/components/home/HomeNewsListReplica';
 import HomeQuickSearchCard from '@/components/home/HomeQuickSearchCard';
-import PreregFollowButton from '@/components/home/PreregFollowButton.client';
-import RecentUpdatesSection from '@/components/home/RecentUpdatesSection';
 import { getAlbumHref } from '@/lib/albums';
 import { getClientLandingAppData, type ClientLandingAppData } from '@/lib/client-landing';
 import { capByAuthor, getHomeLatestCommunityPosts } from '@/lib/home-community-posts';

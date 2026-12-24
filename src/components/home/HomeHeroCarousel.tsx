@@ -2,11 +2,14 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { ArrowRight, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import SearchOverlay from '@/components/layout/SearchOverlay';
 import type { HomeHeroBanner } from '@/lib/home-client-payload';
+
+// 搜索弹层只在用户点开后需要：按 header.tsx 的同一约定拆出初始 chunk。
+const SearchOverlay = dynamic(() => import('@/components/layout/SearchOverlay'), { ssr: false });
 
 const FALLBACK_BANNER_IMAGE = '/favicon.ico';
 const AUTOPLAY_MS = 4500;
