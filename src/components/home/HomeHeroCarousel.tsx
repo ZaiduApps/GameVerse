@@ -5,9 +5,8 @@ import Link from 'next/link';
 import { ArrowRight, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-
 import SearchOverlay from '@/components/layout/SearchOverlay';
-import type { ApiBanner } from '@/types';
+import type { HomeHeroBanner } from '@/lib/home-client-payload';
 
 const FALLBACK_BANNER_IMAGE = '/favicon.ico';
 const AUTOPLAY_MS = 4500;
@@ -54,7 +53,7 @@ function toNewsHref(value: string): string {
   return `/community/post/${normalized}`;
 }
 
-function toGameHref(banner: ApiBanner, rawLink: string): string {
+function toGameHref(banner: HomeHeroBanner, rawLink: string): string {
   const gamePkg = String(banner.game?.pkg || '').trim();
   const gameId = String(banner.game?._id || '').trim();
   if (gamePkg || gameId) return `/app/${gamePkg || gameId}`;
@@ -66,7 +65,7 @@ function toGameHref(banner: ApiBanner, rawLink: string): string {
   return `/app/${normalized}`;
 }
 
-function getBannerHref(banner: ApiBanner): string {
+function getBannerHref(banner: HomeHeroBanner): string {
   const rawLink = String(banner.url_link || '').trim();
   const gotoType = normalizeGotoType((banner as { goto_type?: string }).goto_type);
 
@@ -88,7 +87,7 @@ function getBannerHref(banner: ApiBanner): string {
   return '#';
 }
 
-function getBannerImage(banner?: ApiBanner): string {
+function getBannerImage(banner?: HomeHeroBanner): string {
   if (!banner) return FALLBACK_BANNER_IMAGE;
   return banner.url_image || banner.game?.header_image || banner.game?.icon || FALLBACK_BANNER_IMAGE;
 }
@@ -154,14 +153,14 @@ function usePrefersReducedMotion(): boolean {
 }
 
 interface HomeHeroCarouselProps {
-  bannerItems: ApiBanner[];
+  bannerItems: HomeHeroBanner[];
   compact?: boolean;
   className?: string;
 }
 
 export default function HomeHeroCarousel({ bannerItems, compact = false, className = '' }: HomeHeroCarouselProps) {
   const safeItems = useMemo(
-    () => (Array.isArray(bannerItems) ? bannerItems.filter((item): item is ApiBanner => Boolean(item && item._id)) : []),
+    () => (Array.isArray(bannerItems) ? bannerItems.filter((item): item is HomeHeroBanner => Boolean(item && item._id)) : []),
     [bannerItems],
   );
   const [activeIndex, setActiveIndex] = useState(0);

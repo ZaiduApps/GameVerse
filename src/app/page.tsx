@@ -17,8 +17,8 @@ import {
 } from 'lucide-react';
 
 import GameAnnouncements from '@/components/game-announcements';
-import HeroScrollSection from '@/components/home/HeroScrollSection';
 import CardDownloadCta from '@/components/card-download-cta';
+import HeroScrollSection from '@/components/home/HeroScrollSection';
 import HomeDynamicPosts from '@/components/home/HomeDynamicPosts';
 import HomeHeroCarousel from '@/components/home/HomeHeroCarousel';
 import HomeNewsListReplica from '@/components/home/HomeNewsListReplica';
@@ -28,6 +28,12 @@ import RecentUpdatesSection from '@/components/home/RecentUpdatesSection';
 import { getAlbumHref } from '@/lib/albums';
 import { getClientLandingAppData, type ClientLandingAppData } from '@/lib/client-landing';
 import { capByAuthor, getHomeLatestCommunityPosts } from '@/lib/home-community-posts';
+import {
+  toHomeDynamicPostCard,
+  toHomeHeroBanner,
+  toHomeHeroScrollGame,
+  toHomeRecentGame,
+} from '@/lib/home-client-payload';
 import { buildGameCardMeta } from '@/lib/game-card-meta';
 import { resolveGameName } from '@/lib/game-display-name';
 import type { Announcement, ApiAlbum, ApiArticle, ApiBanner, ApiDynamicPost, ApiGame, HomeData } from '@/types';
@@ -437,9 +443,9 @@ export default async function HomePage() {
   const allAlbums = (Array.isArray(homeData.albums) ? [...homeData.albums] : []).filter(
     (album): album is ApiAlbum => Boolean(album && album._id),
   );
-  const bannerItems = (Array.isArray(homeData.banner) ? homeData.banner : []).filter(
-    (banner): banner is ApiBanner => Boolean(banner && banner._id),
-  );
+  const bannerItems = (Array.isArray(homeData.banner) ? homeData.banner : [])
+    .filter((banner): banner is ApiBanner => Boolean(banner && banner._id))
+    .map(toHomeHeroBanner);
   const safeNewsItems = (Array.isArray(newsData) ? newsData : []).filter(
     (item): item is ApiArticle => Boolean(item && (item._id || item.gid)),
   );
@@ -462,6 +468,7 @@ export default async function HomePage() {
     ['author_name'],
   );
 
+  const clientDynamicPosts = safeDynamicPosts.map(toHomeDynamicPostCard);
   const albumSections = buildAlbumSections(allAlbums);
   // 原版布局：热门游戏榜 / 效率工具固定在右侧 aside（榜单 → 工具），主列只渲染其余专辑。
   const rankingSections = albumSections.filter(({ kind }) => kind === 'ranking');
@@ -628,7 +635,7 @@ export default async function HomePage() {
                 <RecentUpdatesSection
                   key={album._id}
                   title={album.title || '最近更新'}
-                  games={games}
+                  games={games.map(toHomeRecentGame)}
                   fallbackImage={FALLBACK_GAME_IMAGE}
                   viewAllHref={getAlbumHref(album)}
                 />
@@ -792,7 +799,7 @@ export default async function HomePage() {
                 <HeroScrollSection
                   key={album._id}
                   title={album.title || '今日推荐'}
-                  games={games}
+                  games={games.map(toHomeHeroScrollGame)}
                   fallbackImage={FALLBACK_GAME_IMAGE}
                   viewAllHref={getAlbumHref(album)}
                 />
@@ -924,7 +931,7 @@ export default async function HomePage() {
                   去社区
                 </Link>
               </div>
-              <HomeDynamicPosts posts={safeDynamicPosts} />
+              <HomeDynamicPosts posts={clientDynamicPosts} />
             </section>
           )}
         </div>
