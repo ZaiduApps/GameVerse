@@ -563,7 +563,14 @@ export default async function HomePage() {
               <div className="mt-3 flex items-center gap-3">
                 <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border border-[#e0e3e4] bg-white p-1.5 shadow-sm dark:border-[#2a3442] dark:bg-[#0f1723]">
                   {downloadQrCodeDataUrl ? (
-                    <img src={downloadQrCodeDataUrl} alt="ACBOX 下载二维码" className="h-full w-full rounded-lg object-contain" />
+                    <img
+                      src={downloadQrCodeDataUrl}
+                      alt="ACBOX 下载二维码"
+                      width={80}
+                      height={80}
+                      decoding="async"
+                      className="h-full w-full rounded-lg object-contain"
+                    />
                   ) : (
                     <QrCode className="h-9 w-9 text-[#757778] dark:text-[#9ca6b8]" />
                   )}
