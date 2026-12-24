@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
 import CardDownloadCta from '@/components/card-download-cta';
 import { resolveGameName } from '@/lib/game-display-name';
 import { resolveDisplayVersion } from '@/lib/game-version';
-import type { ApiGame } from '@/types';
+import type { HomeRecentGame } from '@/lib/home-client-payload';
 
 const PAGE_SIZE_DESKTOP = 6;
 const PAGE_SIZE_MOBILE = 4;
@@ -56,13 +56,13 @@ function formatBytes(value?: number | null): string {
 
 interface RecentUpdatesSectionProps {
   title: string;
-  games: ApiGame[];
+  games: HomeRecentGame[];
   fallbackImage: string;
   viewAllHref?: string;
   viewAllText?: string;
 }
 
-function getGameHref(game: ApiGame): string {
+function getGameHref(game: HomeRecentGame): string {
   const target = String(game.pkg || game._id || '').trim();
   if (!target) return '/app';
   return `/app/${encodeURIComponent(target)}`;
@@ -105,7 +105,7 @@ export default function RecentUpdatesSection({
     setMobilePage((prev) => (prev + 1) % mobileTotalPages);
   };
 
-  const renderCards = (items: ApiGame[]) => (
+  const renderCards = (items: HomeRecentGame[]) => (
     items.map((game) => {
       const version = resolveDisplayVersion(game.version);
       const updateTime = formatRelativeTime(game.latest_at);

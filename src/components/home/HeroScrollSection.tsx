@@ -6,17 +6,17 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download, Sparkles } from 'lucide-react';
 
 import { resolveGameName } from '@/lib/game-display-name';
-import type { ApiGame } from '@/types';
+import type { HomeHeroScrollGame } from '@/lib/home-client-payload';
 
 interface HeroScrollSectionProps {
   title: string;
-  games: ApiGame[];
+  games: HomeHeroScrollGame[];
   fallbackImage: string;
   viewAllHref?: string;
   viewAllText?: string;
 }
 
-function getGameHref(game: ApiGame): string {
+function getGameHref(game: HomeHeroScrollGame): string {
   const target = String(game.pkg || game._id || '').trim();
   if (!target) return '/app';
   return `/app/${encodeURIComponent(target)}`;

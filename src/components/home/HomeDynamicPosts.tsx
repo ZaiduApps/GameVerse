@@ -11,12 +11,13 @@ import { resolveGameName } from '@/lib/game-display-name';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
+import type { HomeDynamicPostCard } from '@/lib/home-client-payload';
 import type { ApiDynamicPost } from '@/types';
 
 const SITE_BASE_URL = 'https://apks.cc';
 
 interface HomeDynamicPostsProps {
-  posts: ApiDynamicPost[];
+  posts: HomeDynamicPostCard[];
 }
 
 // 时间固定按 Asia/Shanghai 显示：SSR 跑在服务器时区、客户端跑在用户时区，
