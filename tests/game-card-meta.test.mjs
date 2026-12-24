@@ -10,6 +10,8 @@ test('来源标签映射与详情页 source_type 口径一致', () => {
   assert.equal(resolveGameSourceLabel('GP'), 'Google Play');
   assert.equal(resolveGameSourceLabel('APKPURE'), 'APKPure');
   assert.equal(resolveGameSourceLabel('GITHUB'), 'GitHub');
+  assert.equal(resolveGameSourceLabel('官网'), '粉丝自制');
+  assert.equal(resolveGameSourceLabel('OFFICIAL'), '粉丝自制');
   assert.equal(resolveGameSourceLabel('QOO'), '第三方');
   assert.equal(resolveGameSourceLabel('工口实验室'), '第三方');
   assert.equal(resolveGameSourceLabel(''), '');

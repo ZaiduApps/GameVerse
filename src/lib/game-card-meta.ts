@@ -10,8 +10,8 @@ import { resolveDisplayVersion } from '@/lib/game-version';
  * 任何一项缺失就缺省渲染，绝不写「未知」占位。
  *
  * source_type 口径与详情页一致（interface canonicalImportSourceType）：
- * GP / APKPURE / QOO / GITHUB / 工口实验室；展示上归并为
- * Google Play / APKPure / GitHub，其余渠道一律「第三方」。
+ * GP / APKPURE / QOO / GITHUB / 官网 / 工口实验室；展示上归并为
+ * Google Play / APKPure / GitHub / 粉丝自制，其余渠道一律「第三方」。
  */
 
 export interface GameCardMetaInput {
@@ -36,6 +36,7 @@ export function resolveGameSourceLabel(sourceType: unknown): string {
   if (normalized === 'GP') return 'Google Play';
   if (normalized === 'APKPURE') return 'APKPure';
   if (normalized === 'GITHUB') return 'GitHub';
+  if (normalized === '官网' || normalized === 'OFFICIAL') return '粉丝自制';
   return '第三方';
 }
 
