@@ -317,7 +317,13 @@ export default function GameAnnouncements({ announcements, position = 'home' }: 
   return (
     <>
       {groupedAnnouncements.marquee.length > 0 && (
-        <Card className="border border-border/55 bg-background/95 shadow-sm">
+        <Card
+          className={
+            position === 'home'
+              ? 'border-0 bg-[#f5f6f7] shadow-none dark:bg-[#111824]'
+              : 'border border-border/55 bg-background/95 shadow-sm'
+          }
+        >
           <AnnouncementWrapper announcement={groupedAnnouncements.marquee[0]}>
             <CardContent className="py-3 pl-5 pr-3">
               <div className="flex min-w-0 items-center">
@@ -337,6 +343,9 @@ export default function GameAnnouncements({ announcements, position = 'home' }: 
                 .animate-marquee {
                   animation: marquee 15s linear infinite;
                 }
+                @media (prefers-reduced-motion: reduce) {
+                  .animate-marquee { animation: none; }
+                }
               `}</style>
             </CardContent>
           </AnnouncementWrapper>
@@ -349,7 +358,7 @@ export default function GameAnnouncements({ announcements, position = 'home' }: 
             <AnnouncementWrapper key={announcement._id} announcement={announcement}>
               <Card
                 className={cn(
-                  'shadow-sm transition-all hover:shadow-md',
+                  'shadow-sm transition-colors hover:shadow-md',
                   THEME_COLORS[announcement.style?.theme || 'info'],
                 )}
               >
@@ -395,7 +404,7 @@ export default function GameAnnouncements({ announcements, position = 'home' }: 
             <AnnouncementWrapper key={announcement._id} announcement={announcement}>
               <Card
                 className={cn(
-                  'shadow-sm transition-all hover:shadow-md',
+                  'shadow-sm transition-colors hover:shadow-md',
                   THEME_COLORS[announcement.style?.theme || 'info'],
                 )}
               >
