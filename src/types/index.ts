@@ -204,7 +204,7 @@ export interface ApiAlbum {
   description?: string;
   cover?: string;
   icon?: string;
-  style: 'Grid' | 'Box' | 'Pre' | 'List' | 'Hero' | 'Marquee' | string; // Grid: NewRelease, Box: Popular, Pre: Prereg, Hero: 大卡, Marquee: 横滑胶囊
+  style: 'Grid' | 'Box' | 'Pre' | 'List' | 'Hero' | 'Marquee' | 'Shelf' | string; // Grid: NewRelease, Box: Popular, Pre: Prereg, Hero: 大卡, Marquee: 横滑胶囊, Shelf: 8 列 × 2 排全宽紧凑专辑
   mode?: 'manual' | 'auto' | string;
   tags?: string[];
   sort?: number;
