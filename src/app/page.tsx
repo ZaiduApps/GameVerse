@@ -3,17 +3,10 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
   Apple,
-  ArrowRight,
-  Clock3,
   Download,
-  Flame,
-  MessageCircle,
   QrCode,
-  Sparkles,
   Smartphone,
   Star,
-  Zap,
-  Wrench,
 } from 'lucide-react';
 
 import GameAnnouncements from '@/components/game-announcements';
@@ -227,9 +220,7 @@ function GameCardMetaLine({
       {meta.version ? <span>v{meta.version}</span> : null}
       {meta.sizeText ? <span>{meta.sizeText}</span> : null}
       {meta.updatedText ? <span>{meta.updatedText} 更新</span> : null}
-      {meta.sourceLabel ? (
-        <span className="rounded bg-[#eff1f2] px-1.5 py-0.5 font-medium dark:bg-[#223043]">{meta.sourceLabel}</span>
-      ) : null}
+      {meta.sourceLabel ? <span className="font-medium">{meta.sourceLabel}</span> : null}
     </p>
   );
 }
@@ -250,10 +241,9 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
   if (kind === 'showcase') {
     return (
       <section key={album._id}>
-        <div className="mb-5 flex items-end justify-between">
+        <div className="mb-3 flex items-end justify-between">
           <div>
-            <h3 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-              <Star className="h-5 w-5 fill-[#b71211] text-[#b71211]" />
+            <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">
               {album.title || '重磅推荐'}
             </h3>
             <p className="mt-1 text-sm font-medium text-[#595c5d] dark:text-[#9ca6b8]">编辑精选必玩佳作</p>
@@ -263,42 +253,42 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
             <span className="sr-only">{album.title || '重磅推荐'}</span>
           </Link>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-3.5">
+        <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 md:grid-cols-4">
           {games.map((game) => (
             <article
               key={game._id}
-              className="group relative flex h-full w-full flex-col rounded-2xl border border-border/60 bg-white p-2 shadow-sm transition-shadow hover:shadow-md dark:bg-[#111824]"
+              className="group relative flex h-full w-full flex-col"
             >
               {typeof game.star === 'number' && game.star > 0 && (
-                <div className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur">
-                  <Star className="h-3 w-3 fill-[#fdc003] text-[#fdc003]" />
+                <div className="absolute right-1.5 top-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <Star className="h-3 w-3 fill-[#fdc003] text-[#fdc003]" aria-hidden="true" />
                   {game.star.toFixed(1)}
                 </div>
               )}
-              <div className="relative mb-2 h-32 w-full overflow-hidden rounded-xl bg-[#e6e8ea] dark:bg-[#1a2433]">
+              <div className="relative mb-1.5 h-24 w-full overflow-hidden rounded-xl bg-[#e6e8ea] dark:bg-[#1a2433] sm:h-32">
                 <Image
                   src={game.header_image || game.icon || FALLBACK_GAME_IMAGE}
                   alt={resolveGameName(game)}
                   fill
-                  className="rounded-xl object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                  className="rounded-xl object-cover"
                   sizes="(max-width: 767px) 50vw, 25vw"
                 />
               </div>
               <div className="flex items-center gap-1.5">
-                <h4 className="min-w-0 flex-1 truncate text-sm font-semibold">{resolveGameName(game)}</h4>
+                <h4 className="min-w-0 flex-1 truncate text-sm font-semibold transition-colors group-hover:text-[#005e9f]">{resolveGameName(game)}</h4>
                 {game.metadata?.region && (
-                  <span className="inline-flex rounded-md bg-[#eff1f2] px-1 py-0.5 text-[10px] font-bold text-[#595c5d] dark:bg-[#223043] dark:text-[#9ca6b8]">
+                  <span className="inline-flex shrink-0 text-[10px] font-medium text-[#595c5d] dark:text-[#9ca6b8]">
                     {game.metadata.region}
                   </span>
                 )}
               </div>
-              <p className="mt-1 line-clamp-1 text-[11px] text-[#595c5d] dark:text-[#9ca6b8]">{game.summary || game.tags?.[0] || '精品推荐'}</p>
+              <p className="mt-0.5 line-clamp-1 text-[11px] text-[#595c5d] dark:text-[#9ca6b8]">{game.summary || game.tags?.[0] || '精品推荐'}</p>
               <GameCardMetaLine meta={getGameCardMeta(game)} />
-              <CardDownloadCta pkg={game.pkg} tone="soft" className="relative z-40 mt-1.5 w-full py-1" />
+              <CardDownloadCta pkg={game.pkg} tone="soft" className="relative z-40 mt-1 w-full py-1" />
               <Link
                 href={getGameHref(game)}
                 prefetch={false}
-                className="absolute inset-0 z-30 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
+                className="absolute inset-0 z-30 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
                 aria-label={`查看${resolveGameName(game)}详情`}
               >
                 <span className="sr-only">查看{resolveGameName(game)}详情</span>
@@ -311,10 +301,10 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
   }
 
   if (kind === 'prereg') {
-    // 信息列表：48px 图标 + 名字/评分/简介三行 + 关注胶囊，行间只用分隔线，不用卡片。
+    // 信息列表：48px 图标 + 名字/评分/简介三行 + 关注胶囊，行间只用间距，不用卡片。
     return (
       <section key={album._id}>
-        <div className="mb-4 flex items-end justify-between gap-3">
+        <div className="mb-3 flex items-end justify-between gap-3">
           <div>
             <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">{album.title || '事前登录'}</h3>
             {album.subtitle && (
@@ -344,7 +334,7 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
             return (
               <article
                 key={game._id}
-                className="group relative flex items-center gap-3 border-b border-border/60 py-2.5"
+                className="group relative flex items-center gap-3 py-2"
               >
                 <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-xl bg-[#eff1f2] dark:bg-[#223043]">
                   <Image
@@ -416,8 +406,7 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
     return (
       <section key={album._id}>
         <div className="mb-3 flex items-end justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <Flame className="h-4 w-4 text-tone-amber" />
+          <h3 className="text-lg font-semibold tracking-tight">
             {album.title || '热门推荐'}
           </h3>
           <Link href={getAlbumHref(album)} prefetch={false} className="shrink-0 text-sm font-bold text-[#005e9f] hover:underline">
@@ -478,7 +467,7 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
   // 兜底：非 Grid/Box/Pre/List 的样式沿用通用专辑网格。
   return (
     <section key={album._id}>
-      <div className="mb-5 flex items-end justify-between">
+      <div className="mb-3 flex items-end justify-between">
         <div>
           <h3 className="text-xl font-semibold tracking-tight">{album.title || '推荐专辑'}</h3>
           {album.subtitle && <p className="mt-1 text-sm text-[#595c5d] dark:text-[#9ca6b8]">{album.subtitle}</p>}
@@ -492,9 +481,9 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
         {games.slice(0, 6).map((game) => (
           <article
             key={game._id}
-            className="relative rounded-2xl border border-border/60 bg-white p-3 shadow-sm transition-shadow hover:shadow-md dark:bg-[#111824]"
+            className="group relative flex flex-col"
           >
-            <div className="relative mb-2.5 aspect-square overflow-hidden rounded-xl bg-[#e6e8ea] dark:bg-[#1a2433]">
+            <div className="relative mb-2 aspect-square overflow-hidden rounded-xl bg-[#e6e8ea] dark:bg-[#1a2433]">
               <Image
                 src={game.icon || FALLBACK_GAME_IMAGE}
                 alt={resolveGameName(game)}
@@ -503,14 +492,14 @@ function renderAlbumSection({ kind, album, games }: AlbumSection) {
                 sizes="(max-width: 640px) 45vw, 160px"
               />
             </div>
-            <p className="line-clamp-1 text-sm font-semibold">{resolveGameName(game)}</p>
+            <p className="line-clamp-1 text-sm font-semibold transition-colors group-hover:text-[#005e9f]">{resolveGameName(game)}</p>
             <p className="mt-1 line-clamp-1 text-xs text-[#595c5d] dark:text-[#9ca6b8]">{game.tags?.[0] || game.summary || '热门推荐'}</p>
             <GameCardMetaLine meta={getGameCardMeta(game)} className="mt-1" />
             <CardDownloadCta pkg={game.pkg} tone="soft" className="relative z-40 mt-1.5 w-full" />
             <Link
               href={getGameHref(game)}
               prefetch={false}
-              className="absolute inset-0 z-30 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
+              className="absolute inset-0 z-30 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
               aria-label={`查看${resolveGameName(game)}详情`}
             >
               <span className="sr-only">查看{resolveGameName(game)}详情</span>
@@ -851,14 +840,13 @@ export default async function HomePage() {
 
   const communitySection =
     safeDynamicPosts.length > 0 ? (
-      <section className="rounded-2xl border border-border/70 bg-white p-3 shadow-sm sm:p-5">
-        <div className="mb-4 flex items-end justify-between">
+      <section>
+        <div className="mb-3 flex items-end justify-between">
           <div>
-            <h3 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-              <MessageCircle className="h-5 w-5 text-[#b71211]" />
+            <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">
               社区动态
             </h3>
-            <p className="mt-1 text-sm font-medium text-[#595c5d]">玩家最近分享的动态</p>
+            <p className="mt-1 text-sm font-medium text-[#595c5d] dark:text-[#9ca6b8]">玩家最近分享的动态</p>
           </div>
           <Link href="/community" prefetch={false} className="text-sm font-bold text-[#005e9f] hover:underline">
             去社区
@@ -869,7 +857,7 @@ export default async function HomePage() {
     ) : null;
 
   return (
-    <div className="home-page space-y-8 pb-2 text-foreground">
+    <div className="home-page space-y-6 pb-2 text-foreground">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(homeJsonLd) }} />
       <h1 className="sr-only">APKScc 安卓游戏与应用下载平台</h1>
 
@@ -880,19 +868,18 @@ export default async function HomePage() {
         <div className="grid w-full grid-cols-1 gap-5 sm:grid-cols-2 lg:h-full lg:w-1/4 lg:grid-cols-1 lg:gap-6">
           <HomeQuickSearchCard />
 
-          <section className="flex flex-col justify-between rounded-2xl border-t-2 border-tone-blue bg-white p-5 shadow-sm dark:border-t-tone-blue dark:bg-[#111824]">
+          <section className="flex flex-col justify-between rounded-2xl bg-[#f5f6f7] p-4 dark:bg-[#111824] sm:p-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 text-lg font-semibold text-[#2c2f30] dark:text-[#edf2fb]">
-                  <Smartphone className="h-4 w-4 text-tone-blue" />
+                <h3 className="text-base font-semibold text-[#2c2f30] dark:text-[#edf2fb]">
                   ACBOX 客户端下载
                 </h3>
-                <span className="rounded-full bg-[#eff1f2] px-2 py-0.5 text-[10px] font-bold text-[#595c5d] dark:bg-[#223043] dark:text-[#9ca6b8]">
+                <span className="text-[11px] font-semibold text-[#595c5d] dark:text-[#9ca6b8]">
                   {downloadVersion ? `v${downloadVersion}` : '最新版'}
                 </span>
               </div>
               <div className="mt-3 flex items-center gap-3">
-                <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border border-[#e0e3e4] bg-white p-1.5 shadow-sm dark:border-[#2a3442] dark:bg-[#0f1723]">
+                <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl bg-white p-1 dark:bg-[#0f1723]">
                   {downloadQrCodeDataUrl ? (
                     <img
                       src={downloadQrCodeDataUrl}
@@ -907,14 +894,8 @@ export default async function HomePage() {
                   )}
                 </div>
                 <div className="space-y-1.5">
-                  <p className="flex items-center gap-1 text-xs font-bold text-[#005e9f] dark:text-[#7fc1ff]">
-                    <Zap className="h-3.5 w-3.5" />
-                    更流畅体验
-                  </p>
-                  <p className="flex items-center gap-1 text-xs font-bold text-[#755700] dark:text-[#f4c97a]">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    独家签到特权
-                  </p>
+                  <p className="text-xs font-bold text-[#005e9f] dark:text-[#7fc1ff]">更流畅体验</p>
+                  <p className="text-xs font-bold text-[#755700] dark:text-[#f4c97a]">独家签到特权</p>
                   {downloadSize && <p className="text-[11px] font-semibold text-[#595c5d] dark:text-[#9ca6b8]">安装包大小：{downloadSize}</p>}
                 </div>
               </div>
@@ -967,36 +948,27 @@ export default async function HomePage() {
 
       {homeData.announcements ? <GameAnnouncements announcements={homeData.announcements} position="home" /> : null}
 
-      <div className="grid grid-cols-1 gap-8 xl:grid-cols-12 xl:gap-10">
-        <div className="space-y-8 xl:col-span-8">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:gap-8">
+        <div className="space-y-6 xl:col-span-8">
           {beforeShelf.map(renderAlbumSection)}
           {shelfSections.length === 0 ? communitySection : null}
         </div>
 
-        <aside className="space-y-8 xl:col-span-4">
+        <aside className="space-y-6 xl:col-span-4">
           <Link
             href="/updates"
             prefetch={false}
-            className="flex items-center gap-3 rounded-2xl border border-border/70 bg-white p-4 shadow-sm transition-colors [@media(hover:hover)]:hover:border-primary/40 dark:bg-[#111824]"
+            className="group block py-1"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Clock3 className="h-5 w-5" aria-hidden="true" />
+            <span className="block text-sm font-semibold transition-colors group-hover:text-[#005e9f]">近 7 天更新榜</span>
+            <span className="mt-0.5 block truncate text-xs text-[#595c5d] dark:text-[#9ca6b8]">
+              看看最近有新版本的 30 款游戏
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">近 7 天更新榜</span>
-              <span className="mt-0.5 block truncate text-xs text-[#595c5d] dark:text-[#9ca6b8]">
-                看看最近有新版本的 30 款游戏
-              </span>
-            </span>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[#8a8d8f]" aria-hidden="true" />
           </Link>
 
           {rankingSections.map(({ album, games }) => (
-            <section
-              key={album._id}
-              className="rounded-2xl border border-border/70 bg-white p-5 shadow-sm dark:bg-[#111824] sm:p-6"
-            >
-              <div className="mb-6 flex items-start justify-between gap-3">
+            <section key={album._id}>
+              <div className="mb-3 flex items-start justify-between gap-3">
                 <h3 className="text-xl font-semibold tracking-tight">{album.title || '热门游戏'}</h3>
                 <div className="flex flex-col items-end gap-2">
                   <Link href={getAlbumHref(album)} prefetch={false} className="text-sm font-bold text-[#005e9f] hover:underline">
@@ -1009,9 +981,9 @@ export default async function HomePage() {
                   </div>
                 </div>
               </div>
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {games.slice(0, 8).map((game, index) => (
-                  <article key={game._id} className="group relative flex items-center gap-3">
+                  <article key={game._id} className="group relative flex items-center gap-3 py-0.5">
                     <span
                       className={`w-8 text-center text-xl font-semibold ${
                         index === 0 ? 'text-[#b71211]' : index === 1 ? 'text-[#b71211]/75' : index === 2 ? 'text-[#b71211]/55' : 'text-[#abadae]'
@@ -1034,7 +1006,6 @@ export default async function HomePage() {
                         {game.tags?.[0] || '热门'} · {typeof game.star === 'number' && game.star > 0 ? `${game.star.toFixed(1)}分` : '玩家推荐'}
                       </p>
                     </div>
-                    {index < 3 && <Flame className="h-4 w-4 text-tone-amber" />}
                     <Link
                       href={getGameHref(game)}
                       prefetch={false}
@@ -1049,7 +1020,7 @@ export default async function HomePage() {
               <Link
                 href="/rankings"
                 prefetch={false}
-                className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-[#eff1f2] py-2 text-sm font-semibold text-[#595c5d] transition-colors hover:bg-[#e0e3e4] dark:bg-[#223043] dark:text-[#9ca6b8] dark:hover:bg-[#2a3b52]"
+                className="mt-4 inline-flex w-full items-center justify-center rounded-full bg-[#eff1f2] py-2 text-sm font-semibold text-[#595c5d] transition-colors hover:bg-[#e0e3e4] dark:bg-[#223043] dark:text-[#9ca6b8] dark:hover:bg-[#2a3b52]"
               >
                 查看完整榜单
               </Link>
@@ -1057,10 +1028,9 @@ export default async function HomePage() {
           ))}
 
           {toolsSections.map(({ album, games }) => (
-            <section key={album._id} className="rounded-2xl border border-border/60 bg-[#e6e8ea] p-5 sm:p-6">
-              <div className="mb-5 flex items-end justify-between gap-3">
-                <h3 className="flex items-center gap-2 text-lg font-semibold">
-                  <Wrench className="h-5 w-5 text-tone-blue" />
+            <section key={album._id}>
+              <div className="mb-3 flex items-end justify-between gap-3">
+                <h3 className="text-lg font-semibold">
                   {album.title || '效率工具'}
                 </h3>
                 <Link href={getAlbumHref(album)} prefetch={false} className="text-sm font-bold text-[#005e9f] hover:underline">
@@ -1068,13 +1038,13 @@ export default async function HomePage() {
                   <span className="sr-only">{album.title || '效率工具'}</span>
                 </Link>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                 {games.slice(0, 6).map((game) => (
                   <article
                     key={game._id}
-                    className="relative rounded-2xl bg-white p-4 text-center shadow-sm transition-shadow hover:shadow-md"
+                    className="group relative flex flex-col items-center gap-1.5 text-center"
                   >
-                    <div className="relative mx-auto mb-2.5 h-12 w-12 overflow-hidden rounded-full bg-[#eff1f2]">
+                    <div className="relative h-11 w-11 overflow-hidden rounded-2xl bg-[#eff1f2] dark:bg-[#223043] sm:h-12 sm:w-12">
                       <Image
                         src={game.icon || FALLBACK_GAME_IMAGE}
                         alt={resolveGameName(game)}
@@ -1083,11 +1053,11 @@ export default async function HomePage() {
                         sizes="48px"
                       />
                     </div>
-                    <p className="line-clamp-1 text-sm font-semibold">{resolveGameName(game)}</p>
+                    <p className="line-clamp-1 w-full text-xs font-semibold transition-colors group-hover:text-[#005e9f]">{resolveGameName(game)}</p>
                     <Link
                       href={getGameHref(game)}
                       prefetch={false}
-                      className="absolute inset-0 z-30 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
+                      className="absolute inset-0 z-30 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#005e9f]"
                       aria-label={`查看${resolveGameName(game)}详情`}
                     >
                       <span className="sr-only">查看{resolveGameName(game)}详情</span>
@@ -1099,7 +1069,7 @@ export default async function HomePage() {
           ))}
 
           {shouldShowPromoCard ? (
-          <section className="relative overflow-hidden rounded-2xl border border-border/70 bg-[#b71211] p-6 text-white">
+          <section className="relative overflow-hidden rounded-2xl bg-[#b71211] p-6 text-white">
             <div className="relative z-10">
               <h3 className="text-xl font-semibold leading-tight">
                 {promoAnnouncement?.title || '加入 ACBOX'}
@@ -1135,7 +1105,7 @@ export default async function HomePage() {
 
       {shelfSections.length > 0 && (
         <>
-          <div className="space-y-8">
+          <div className="space-y-5">
             {shelfSections.map(({ album, games }) => (
               <AlbumShelfSection
                 key={album._id}
@@ -1148,8 +1118,8 @@ export default async function HomePage() {
             ))}
           </div>
           {(afterShelf.length > 0 || safeDynamicPosts.length > 0) && (
-            <div className="grid grid-cols-1 gap-8 xl:grid-cols-12 xl:gap-10">
-              <div className="space-y-8 xl:col-span-8">
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:gap-8">
+              <div className="space-y-6 xl:col-span-8">
                 {afterShelf.map(renderAlbumSection)}
                 {communitySection}
               </div>

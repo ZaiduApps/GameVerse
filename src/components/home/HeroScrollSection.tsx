@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Download, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 
 import { resolveGameName } from '@/lib/game-display-name';
 import type { HomeHeroScrollGame } from '@/lib/home-client-payload';
@@ -57,13 +57,13 @@ export default function HeroScrollSection({
 
   if (games.length === 0) return null;
 
+  const scrollButtonClass =
+    'inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#eff1f2] text-[#595c5d] transition-colors hover:bg-[#e0e3e4] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#223043] dark:text-[#9ca6b8] dark:hover:bg-[#2a3b52]';
+
   return (
     <section>
-      <div className="mb-5 flex items-end justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-          <Sparkles className="h-5 w-5 text-tone-blue" />
-          {title}
-        </h3>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h3>
         <div className="flex items-center gap-2">
           {viewAllHref ? (
             <Link href={viewAllHref} prefetch={false} className="text-sm font-bold text-[#005e9f] hover:underline">
@@ -75,7 +75,7 @@ export default function HeroScrollSection({
             type="button"
             onClick={() => scrollByCard(-1)}
             disabled={!canScrollLeft}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-white text-[#595c5d] shadow-sm transition-colors hover:bg-[#e9ecee] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#0f1723] dark:text-[#9ca6b8] dark:hover:bg-[#223043]"
+            className={scrollButtonClass}
             aria-label="向左滚动"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -84,7 +84,7 @@ export default function HeroScrollSection({
             type="button"
             onClick={() => scrollByCard(1)}
             disabled={!canScrollRight}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-white text-[#595c5d] shadow-sm transition-colors hover:bg-[#e9ecee] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#0f1723] dark:text-[#9ca6b8] dark:hover:bg-[#223043]"
+            className={scrollButtonClass}
             aria-label="向右滚动"
           >
             <ChevronRight className="h-4 w-4" />
@@ -101,14 +101,14 @@ export default function HeroScrollSection({
           <article
             key={game._id}
             data-hero-card
-            className="group relative w-[85%] flex-shrink-0 snap-start overflow-hidden rounded-2xl border border-border/60 bg-[#e6e8ea] shadow-sm transition-shadow hover:shadow-md dark:bg-[#1a2433] sm:w-[60%] lg:w-[calc((100%-1.5rem)/3)]"
+            className="group relative w-[85%] flex-shrink-0 snap-start overflow-hidden rounded-2xl bg-[#e6e8ea] dark:bg-[#1a2433] sm:w-[60%] lg:w-[calc((100%-1.5rem)/3)]"
           >
             <div className="relative aspect-[21/9] w-full">
               <Image
                 src={game.header_image || game.icon || fallbackImage}
                 alt={resolveGameName(game)}
                 fill
-                className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                className="object-cover"
                 sizes="(max-width: 639px) 85vw, (max-width: 1023px) 60vw, 33vw"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
@@ -120,7 +120,7 @@ export default function HeroScrollSection({
                       {(game.tags || []).slice(0, 3).map((tag) => (
                         <span
                           key={`${game._id}-${tag}`}
-                          className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur"
+                          className="rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold text-white"
                         >
                           {tag}
                         </span>

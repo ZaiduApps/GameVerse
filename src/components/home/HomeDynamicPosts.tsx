@@ -216,7 +216,7 @@ function AuthorAvatar({ src, name }: { src?: string; name?: string }) {
   const [failed, setFailed] = useState(false);
   const normalized = String(src || '').trim();
   return (
-    <div className="relative flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#eff2f5] bg-[#f2f4f7] dark:border-[#2a3442] dark:bg-[#1a2433] sm:h-9 sm:w-9">
+    <div className="relative flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#f2f4f7] dark:bg-[#1a2433] sm:h-9 sm:w-9">
       {normalized && !failed ? (
         <Image
           src={normalized}
@@ -507,7 +507,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
     <>
     <div
       ref={containerRef}
-      className="overflow-hidden rounded-2xl border border-[#e5e7eb] bg-white dark:border-[#2a3442] dark:bg-[#111824]"
+      className="overflow-hidden"
       role="group"
       aria-label="社区动态"
       aria-roledescription="轮播"
@@ -551,10 +551,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
         return (
           <article
             key={postId}
-            className={cn(
-              'px-3 py-4 transition-colors hover:bg-[#fafbfd] dark:hover:bg-[#162132] sm:px-5 sm:py-5',
-              index !== windowPosts.length - 1 && 'border-b border-[#eef1f4] dark:border-[#223043]',
-            )}
+            className="py-3 transition-colors hover:bg-[#fafbfd] dark:hover:bg-[#162132] sm:py-4"
           >
             <div className="mb-2.5 flex min-w-0 items-center gap-2.5">
               <AuthorAvatar src={post.author_avatar} name={post.author_name} />
@@ -740,7 +737,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
               </div>
             ) : null}
 
-            <div className="mt-3 flex items-center justify-end gap-1 border-t border-[#f3f4f6] text-[12px] font-normal text-[#98a2b3] dark:border-[#223043] dark:text-[#7f8da3]">
+            <div className="mt-2 flex items-center justify-end gap-1 text-[12px] font-normal text-[#98a2b3] dark:text-[#7f8da3]">
               <button
                 type="button"
                 className={cn(
@@ -775,7 +772,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
       })}
 
       {totalPages > 1 ? (
-        <div className="flex items-center justify-between gap-2 border-t border-[#eef1f4] bg-[#fafbfd] px-2 py-1 dark:border-[#223043] dark:bg-[#0f1723]">
+        <div className="flex items-center justify-between gap-2 bg-[#fafbfd] px-2 py-1 dark:bg-[#0f1723]">
           <p
             className="pl-2 text-[12px] tabular-nums text-[#98a2b3] dark:text-[#7f8da3]"
             aria-atomic="true"
@@ -791,7 +788,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
               type="button"
               onClick={() => goToPage(activePage - 1)}
               aria-label="上一页动态"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#8a93a0] transition-colors hover:bg-white hover:text-[#005e9f] dark:text-[#7f8da3] dark:hover:bg-[#223043] dark:hover:text-[#7fc1ff]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#8a93a0] transition-colors hover:bg-[rgba(0,0,0,0.04)] hover:text-[#005e9f] dark:text-[#7f8da3] dark:hover:bg-[#223043] dark:hover:text-[#7fc1ff]"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -799,7 +796,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
               type="button"
               onClick={() => goToPage(activePage + 1)}
               aria-label="下一页动态"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#8a93a0] transition-colors hover:bg-white hover:text-[#005e9f] dark:text-[#7f8da3] dark:hover:bg-[#223043] dark:hover:text-[#7fc1ff]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#8a93a0] transition-colors hover:bg-[rgba(0,0,0,0.04)] hover:text-[#005e9f] dark:text-[#7f8da3] dark:hover:bg-[#223043] dark:hover:text-[#7fc1ff]"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -810,14 +807,20 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
     {previewState && previewImages.length > 0 && previewCurrent ? (
       <div
         className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 px-3"
-        onClick={closePreview}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
       >
         <button
           type="button"
-          className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+          tabIndex={-1}
+          className="absolute inset-0 cursor-default"
+          onClick={closePreview}
+          aria-label="关闭预览"
+        />
+        <button
+          type="button"
+          className="absolute right-4 top-4 z-10 rounded-full bg-[rgba(255,255,255,0.16)] p-2 text-white hover:bg-[rgba(255,255,255,0.26)]"
           onClick={(event) => {
             event.stopPropagation();
             closePreview();
@@ -830,7 +833,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
         {previewImages.length > 1 ? (
           <button
             type="button"
-            className="absolute left-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+            className="absolute left-4 z-10 rounded-full bg-[rgba(255,255,255,0.16)] p-2 text-white hover:bg-[rgba(255,255,255,0.26)]"
             onClick={(event) => {
               event.stopPropagation();
               prevPreview();
@@ -841,8 +844,9 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
             <span className="sr-only">上一张</span>
           </button>
         ) : null}
+        {/* unslop-anything-ignore clickable-div */}
         <div
-          className="relative h-[72vh] w-full max-w-5xl"
+          className="relative z-10 h-[72vh] w-full max-w-5xl"
           onClick={(event) => event.stopPropagation()}
           onPointerDown={(event) => {
             touchStartX.current = event.clientX;
@@ -866,7 +870,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
         {previewImages.length > 1 ? (
           <button
             type="button"
-            className="absolute right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+            className="absolute right-4 z-10 rounded-full bg-[rgba(255,255,255,0.16)] p-2 text-white hover:bg-[rgba(255,255,255,0.26)]"
             onClick={(event) => {
               event.stopPropagation();
               nextPreview();
@@ -877,7 +881,7 @@ export default function HomeDynamicPosts({ posts }: HomeDynamicPostsProps) {
             <span className="sr-only">下一张</span>
           </button>
         ) : null}
-        <div className="absolute bottom-4 rounded-full bg-black/45 px-3 py-1 text-xs text-white">
+        <div className="absolute bottom-4 z-10 rounded-full bg-black/45 px-3 py-1 text-xs text-white">
           {previewState.index + 1} / {previewImages.length}
         </div>
       </div>

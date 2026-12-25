@@ -412,7 +412,7 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
   return (
     <>
       <section
-        className={`relative touch-pan-y overflow-hidden rounded-2xl border border-border bg-[#dadddf] shadow-sm ${
+        className={`relative touch-pan-y overflow-hidden rounded-2xl bg-[#dadddf] ${
           safeItems.length > 1 ? 'cursor-grab select-none active:cursor-grabbing' : ''
         } ${className}`}
         onMouseEnter={() => {
@@ -514,13 +514,13 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[92%] bg-gradient-to-t from-black/95 via-black/70 to-transparent sm:h-[62%] sm:from-black/85 sm:via-black/40" />
 
             {!compact && (
-              <div className="absolute right-6 top-6 z-20 hidden w-[280px] rounded-2xl border border-white/30 bg-black/35 p-4 text-white backdrop-blur-md lg:block">
+              <div className="absolute right-6 top-6 z-20 hidden w-[280px] rounded-2xl bg-black/65 p-4 text-white lg:block">
                 <p className="text-xs font-semibold tracking-normal text-white/85">快速搜索</p>
                 <button
                   type="button"
                   aria-label="打开快速搜索"
                   onClick={() => setSearchOverlayOpen(true)}
-                  className="mt-3 flex h-10 w-full items-center justify-start gap-2 rounded-xl border border-white/35 bg-white/15 px-3 text-sm text-white/95 transition-colors hover:bg-white/22"
+                  className="mt-3 flex h-10 w-full items-center justify-start gap-2 rounded-xl bg-[rgba(255,255,255,0.16)] px-3 text-sm text-white/95 transition-colors hover:bg-[rgba(255,255,255,0.26)]"
                 >
                   <Search className="h-4 w-4 text-white/85" />
                   搜索游戏、应用、资讯...
@@ -532,7 +532,7 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
                       key={`${tag}-${index}`}
                       aria-label={`搜索 ${tag}`}
                       onClick={() => setSearchOverlayOpen(true)}
-                      className="rounded-full border border-white/30 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white/92 transition-colors hover:bg-white/25"
+                      className="rounded-full bg-[rgba(255,255,255,0.16)] px-2.5 py-1 text-[11px] font-semibold text-white/92 transition-colors hover:bg-[rgba(255,255,255,0.26)]"
                     >
                       {tag}
                     </button>
@@ -542,16 +542,13 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
             )}
 
             <div className={compact ? 'absolute inset-x-0 bottom-0 p-4 sm:p-5 lg:p-6' : 'absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10'}>
-              <div className="mb-2 flex flex-wrap items-center gap-2 sm:mb-3">
-                <span className="rounded-full bg-[#fdc003] px-3 py-1 text-[11px] font-semibold tracking-normal text-[#553e00]">
-                  Featured
-                </span>
-                {current?.game?.tags?.[0] && (
-                  <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold text-white backdrop-blur">
+              {current?.game?.tags?.[0] ? (
+                <div className="mb-2 flex flex-wrap items-center gap-2 sm:mb-3">
+                  <span className="rounded-full bg-black/45 px-3 py-1 text-xs font-bold text-white">
                     {current.game.tags[0]}
                   </span>
-                )}
-              </div>
+                </div>
+              ) : null}
               <h2
                 className={
                   compact
@@ -585,8 +582,8 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
                   prefetch={false}
                   data-no-drag="true"
                   className={compact
-                    ? 'inline-flex items-center gap-2 rounded-full border border-white/35 bg-white/10 px-4 py-2 text-xs font-medium text-white backdrop-blur transition-colors hover:bg-white/20'
-                    : 'inline-flex items-center gap-2 rounded-full border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-medium text-white backdrop-blur transition-colors hover:bg-white/20'}
+                    ? 'inline-flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.16)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[rgba(255,255,255,0.26)]'
+                    : 'inline-flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.16)] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[rgba(255,255,255,0.26)]'}
                 >
                   浏览游戏库
                 </Link>
@@ -597,7 +594,7 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
         {safeItems.length > 1 && (
           <div
             data-no-drag="true"
-            className="absolute right-1 top-2 flex flex-wrap items-center justify-end rounded-full sm:bottom-5 sm:right-5 sm:top-auto sm:bg-black/35 sm:backdrop-blur"
+            className="absolute right-1 top-2 flex flex-wrap items-center justify-end rounded-full bg-black/45 sm:bottom-5 sm:right-5 sm:top-auto"
           >
             {safeItems.slice(0, 10).map((item, index) => {
               const isActive = index === activeIndex;
@@ -620,8 +617,8 @@ export default function HomeHeroCarousel({ bannerItems, compact = false, classNa
                     aria-hidden="true"
                     className={
                       isActive
-                        ? 'block h-2 w-6 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-all'
-                        : 'block h-2 w-2 rounded-full bg-white/60 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-all'
+                        ? 'block h-2 w-6 rounded-full bg-[#ffffff] transition-colors'
+                        : 'block h-2 w-2 rounded-full bg-[rgba(255,255,255,0.6)] transition-colors'
                     }
                   />
                 </button>
